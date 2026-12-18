@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Allegro – rozłącz te same oferty
 // @namespace    https://github.com/wierucha/allegro-rozlacz-oferty
-// @version      2.0.0
+// @version      2.0.1
 // @description  Przywraca na Allegro rozłączanie ofert: wszystkie oferty na jednej liście, z koszykiem, ulubionymi, porównywarką, ukrywaniem sprzedawców, historią cen i szukaniem w opisach
 // @author       wierucha (fork projektu picakia/allegro-rozlacz-oferty)
 // @license      MIT
@@ -1708,8 +1708,6 @@ const renderView = () => {
   }
   const anchor = allegroListUl();
   if (anchor) {
-    const cls = anchor.className + " rz-list";
-    if (ul.className !== cls) ul.className = cls; // reuse Allegro's list styling
     if (ul.nextElementSibling !== anchor) anchor.before(ul);
   } else if (!ul.isConnected) {
     // Allegro shows no list at all when its own results are empty
@@ -2363,12 +2361,12 @@ const handleCartClick = async (btn, product) => {
   const original = label ? label.textContent : "";
   btn.disabled = true;
   btn.classList.add("rz-busy");
-  if (label) label.textContent = "dodawanie…";
+  if (label) label.textContent = "Dodaję…";
   let restoreAfter = 0;
   try {
     const r = await addToCart(product);
     if (r === "ok") {
-      if (label) label.textContent = "w koszyku ✓";
+      if (label) label.textContent = "W koszyku ✓";
       restoreAfter = 4000;
       toast(`Dodano do koszyka: ${product.name}`, { link: "https://allegro.pl/koszyk", linkText: "Przejdź do koszyka", type: "ok" });
     } else {
@@ -2799,9 +2797,6 @@ html.rz-active .opbox-listing ul:not(.rz-list):has(> li article){display:none!im
 #rzPreview img{display:block;max-width:min(400px,40vw);max-height:min(400px,70vh);object-fit:contain}
 #rzPreview .rz-preview-count{padding-top:6px;color:#666;font:12px Open Sans,sans-serif;text-align:center}
 #rzPreview .rz-preview-count:empty{display:none}
-.rz-fav .rz-heart-on{display:none;margin:auto}
-.rz-fav.rz-on picture{display:none}
-.rz-fav.rz-on .rz-heart-on{display:block}
 .rz-busy{opacity:.5;cursor:progress!important}
 .rz-action-frame{position:fixed;left:-20000px;top:0;width:1280px;height:900px;border:0;opacity:0;pointer-events:none}
 #rzToasts{position:fixed;right:16px;bottom:16px;z-index:999998;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 32px)}
@@ -2897,8 +2892,8 @@ html.rz-active .opbox-listing ul:not(.rz-list):has(> li article){display:none!im
 .rz-modal button.rz-secondary{padding:8px 14px;border:1px solid var(--rz-border);border-radius:8px;background:transparent;color:var(--rz-fg);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,color .15s}
 .rz-modal button.rz-secondary:hover:not(:disabled){border-color:var(--rz-accent);color:var(--rz-accent)}
 .rz-modal button:disabled{opacity:.5;cursor:progress}
-.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-bg:#fff;--rz-fg:#222;--rz-muted:#656565;--rz-border:#e2e2e2;--rz-soft:#f3f3f3;--rz-accent:#ff5a00;--rz-accent-soft:rgba(255,90,0,.12);--rz-ok:#1a8a4a;--rz-ok-soft:rgba(26,138,74,.12);--rz-err:#d93025;--rz-err-soft:rgba(217,48,37,.12);--rz-info:#1a66c9;--rz-info-soft:rgba(26,102,201,.12)}
-@media (prefers-color-scheme:dark){.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-bg:#1f1f1f;--rz-fg:#f1f1f1;--rz-muted:#a9a9a9;--rz-border:#353535;--rz-soft:#2b2b2b;--rz-ok:#4cc27c;--rz-ok-soft:rgba(76,194,124,.15);--rz-err:#ff6b5e;--rz-err-soft:rgba(255,107,94,.15);--rz-info:#6aa8ff;--rz-info-soft:rgba(106,168,255,.15)}}
+.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-hover:#fafafa;--rz-bg:#fff;--rz-fg:#222;--rz-muted:#656565;--rz-border:#e2e2e2;--rz-soft:#f3f3f3;--rz-accent:#ff5a00;--rz-accent-soft:rgba(255,90,0,.12);--rz-ok:#1a8a4a;--rz-ok-soft:rgba(26,138,74,.12);--rz-err:#d93025;--rz-err-soft:rgba(217,48,37,.12);--rz-info:#1a66c9;--rz-info-soft:rgba(26,102,201,.12)}
+@media (prefers-color-scheme:dark){.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-hover:#242424;--rz-bg:#1f1f1f;--rz-fg:#f1f1f1;--rz-muted:#a9a9a9;--rz-border:#353535;--rz-soft:#2b2b2b;--rz-ok:#4cc27c;--rz-ok-soft:rgba(76,194,124,.15);--rz-err:#ff6b5e;--rz-err-soft:rgba(255,107,94,.15);--rz-info:#6aa8ff;--rz-info-soft:rgba(106,168,255,.15)}}
 .rz-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;box-sizing:border-box;margin:0 0 12px;padding:10px 14px;border:1px solid var(--rz-border);border-radius:12px;background:var(--rz-bg);color:var(--rz-fg);font:14px/1.4 "Open Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
 .rz-tb-count{display:flex;align-items:center;gap:8px;color:var(--rz-muted)}
 .rz-tb-count strong{color:var(--rz-fg)}
@@ -2910,10 +2905,6 @@ html.rz-active .opbox-listing ul:not(.rz-list):has(> li article){display:none!im
 .rz-chip.on .rz-chip-count{background:var(--rz-accent);color:#fff}
 .rz-tb-select{display:inline-flex;align-items:center;gap:6px;color:var(--rz-muted);font-size:13px;font-weight:600}
 .rz-tb-select select,.rz-modal .rz-select{padding:5px 8px;border:1px solid var(--rz-border);border-radius:8px;background:var(--rz-bg);color:var(--rz-fg);font-family:inherit;font-size:13px}
-.rz-card{position:relative}
-.rz-card-menu-btn{position:absolute;top:8px;right:8px;z-index:3;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--rz-muted);font-size:20px;line-height:1;cursor:pointer;opacity:.55;transition:opacity .15s,background .15s}
-.rz-card:hover .rz-card-menu-btn,.rz-card-menu-btn:focus-visible{opacity:1}
-.rz-card-menu-btn:hover{background:var(--rz-soft);color:var(--rz-fg)}
 .rz-tags{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
 .rz-tag{display:inline-block;padding:2px 8px;border-radius:6px;font:700 11px/1.5 "Open Sans",system-ui,sans-serif}
 .rz-tag-new{background:var(--rz-accent-soft);color:var(--rz-accent)}
@@ -2945,6 +2936,59 @@ html.rz-active .opbox-listing ul:not(.rz-list):has(> li article){display:none!im
 .rz-primary-btn{padding:8px 18px;border:none;border-radius:999px;background:var(--rz-accent);color:#fff;font:700 13px "Open Sans",system-ui,sans-serif;cursor:pointer}
 .rz-primary-btn:disabled{opacity:.45;cursor:not-allowed}
 body:has(#rzCompareBar) #rzToasts{bottom:76px}
+#rzList{margin:0;padding:0;overflow:hidden;border:1px solid var(--rz-border);border-radius:12px;background:var(--rz-bg);list-style:none}
+.rz-item{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:16px;align-items:start;padding:12px 16px;border-bottom:1px solid var(--rz-border);background:var(--rz-bg);color:var(--rz-fg);font:13px/1.4 "Open Sans",system-ui,-apple-system,"Segoe UI",sans-serif;list-style:none}
+.rz-item:last-child{border-bottom:none}
+.rz-item:hover{background:var(--rz-hover)}
+.rz-item .rz-gallery{width:96px;height:96px;border-radius:8px;background:#fff}
+.rz-item .rz-gallery .rz-nav{width:24px;height:24px;font-size:16px;line-height:24px}
+.rz-item .rz-gallery .rz-prev{left:2px}.rz-item .rz-gallery .rz-next{right:2px}
+.rz-item .rz-dots span{width:5px;height:5px}
+.rz-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.rz-title{display:-webkit-box;margin:0;overflow:hidden;font-size:15px;font-weight:600;line-height:1.3;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rz-title a{color:inherit;text-decoration:none}
+.rz-title a:hover{color:var(--rz-accent);text-decoration:underline}
+.rz-item .rz-tags{margin:0}
+.rz-seller{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;color:var(--rz-muted);font-size:12px}
+.rz-seller-login{color:var(--rz-fg);font-weight:600}
+.rz-super{display:inline-flex;align-items:center;gap:3px}
+.rz-super img{display:block;width:14px;height:14px}
+.rz-dot{opacity:.5}
+.rz-params{overflow:hidden;color:var(--rz-muted);font-size:12px;white-space:nowrap;text-overflow:ellipsis}
+.rz-params b{color:var(--rz-fg);font-weight:600}
+.rz-params .rz-dot{margin:0 5px}
+.rz-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:10px;align-self:stretch;text-align:right}
+.rz-price{display:flex;align-items:center;gap:8px;font-size:22px;font-weight:700;line-height:1.15;white-space:nowrap}
+.rz-price small{font-size:14px;font-weight:700}
+.rz-smart{display:block;height:14px}
+.rz-ship{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;color:var(--rz-muted);font-size:12px}
+.rz-ship strong{color:var(--rz-fg);font-weight:700}
+.rz-ship .rz-free,.rz-when{color:var(--rz-ok);font-weight:600}
+.rz-actions{display:flex;align-items:center;gap:6px}
+.rz-cart{display:inline-flex;align-items:center;gap:6px;height:32px;box-sizing:border-box;padding:0 14px;border:1px solid var(--rz-accent);border-radius:8px;background:var(--rz-accent);color:#fff;font:700 13px "Open Sans",system-ui,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}
+.rz-cart:hover{filter:brightness(1.07);color:#fff}
+.rz-cart:disabled{cursor:progress;opacity:.75}
+.rz-cart svg{width:16px;height:16px}
+.rz-cart.rz-ghost{border-color:var(--rz-border);background:transparent;color:var(--rz-fg)}
+.rz-cart.rz-ghost:hover{border-color:var(--rz-accent);color:var(--rz-accent);filter:none}
+.rz-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;box-sizing:border-box;padding:0;border:1px solid var(--rz-border);border-radius:8px;background:transparent;color:var(--rz-muted);font-size:18px;line-height:1;cursor:pointer}
+.rz-icon-btn:hover{border-color:var(--rz-accent);color:var(--rz-accent)}
+.rz-icon-btn svg{width:18px;height:18px}
+.rz-item .rz-fav .rz-heart-on{display:none}
+.rz-item .rz-fav.rz-on{border-color:var(--rz-accent);color:var(--rz-accent)}
+.rz-item .rz-fav.rz-on .rz-heart-off{display:none}
+.rz-item .rz-fav.rz-on .rz-heart-on{display:block}
+.rz-cmp-btn.rz-on{border-color:var(--rz-accent);background:var(--rz-accent-soft);color:var(--rz-accent)}
+.rz-tag-kind{background:var(--rz-info-soft);color:var(--rz-info)}
+.rz-tag-lokalnie{background:var(--rz-ok-soft);color:var(--rz-ok)}
+#rzList .rz-seller-head{margin:0;border-bottom:1px solid var(--rz-border);border-radius:0}
+@media (max-width:640px){
+.rz-item{grid-template-columns:84px minmax(0,1fr);gap:10px 12px;padding:12px}
+.rz-item .rz-gallery{width:84px;height:84px}
+.rz-side{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;text-align:left}
+.rz-title{font-size:14px}
+.rz-cart,.rz-icon-btn{height:38px}.rz-icon-btn{width:38px}
+}
 .rz-modal.rz-wide{width:min(1040px,100%)}
 .rz-compare-scroll{overflow-x:auto}
 .rz-compare-table{width:100%;border-collapse:collapse;font-size:13px}
@@ -2966,13 +3010,12 @@ body:has(#rzCompareBar) #rzToasts{bottom:76px}
 .rz-panel-close{flex-shrink:0;width:32px;height:32px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--rz-muted);font-size:22px;line-height:1;cursor:pointer}
 .rz-panel-close:hover{background:var(--rz-soft);color:var(--rz-fg)}
 .rz-panel[data-status=working] .rz-panel-close{display:none}
-@media (hover:none){.rz-gallery .rz-nav{opacity:.85}.rz-card-menu-btn{opacity:1}}
+@media (hover:none){.rz-gallery .rz-nav{opacity:.85}}
 @media (max-width:767px){
 .rz-toolbar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;padding:10px}
 .rz-tb-chips{flex-wrap:nowrap;min-width:0;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
 .rz-chip,.rz-tb-select{flex-shrink:0}
 .rz-chip{padding:8px 12px}
-.rz-card-menu-btn{width:40px;height:40px}
 .rz-compare{padding:8px 2px}
 .rz-seller-head{flex-direction:column;align-items:flex-start}
 .rz-compare-bar{left:8px;right:8px;bottom:8px;justify-content:space-between;border-radius:14px;transform:none}
@@ -3035,252 +3078,109 @@ runWhenReady('[data-role="aboveItems"]', () => {
   }).observe(document.body, { childList: true, subtree: true });
 });
 
-const genListing = (listingData, idx) => {
-  if (!listingData || !listingData.seller || !listingData.url) return "";
-  const {
-    url,
-    name,
-    mainImg,
-    seller,
-    isSmart,
-    isLokalnie,
-    parameters,
-    productState,
-    whenDelivery,
-    whenDeliveryColor,
-    priceShipping,
-    popularityLabel,
-    isBidding,
-    price,
-    isBiddingBuyNow,
-    biddingBuyNowPrice,
-    biddingTimeLeft,
-    endingTime,
-    offerType,
-  } = listingData;
-  const {
-    isCompany,
-    isSuperSeller,
-    login,
-    positiveFeedbackPercent,
-    positiveFeedbackCount,
-  } = seller;
-  // Pre-escape all user-controlled strings for safe innerHTML insertion
-  const eName = escapeHTML(name);
-  const eUrl = escapeHTML(url);
-  const eMainImg = escapeHTML(mainImg);
-  const eLogin = escapeHTML(login);
-  const eOfferType = offerType ? escapeHTML(offerType) : "";
-  const eWhenDelivery = whenDelivery ? escapeHTML(whenDelivery) : "";
-  const ePopularityLabel = popularityLabel ? escapeHTML(popularityLabel) : "";
-  // price can be a number or a string; normalize to "123.45"
-  const priceNum = parseFloat(price);
-  const [priceInt, priceFrac] = (Number.isFinite(priceNum) ? priceNum.toFixed(2) : "0.00").split(".");
-  // Thousands separator like Allegro does ("1 299,99")
-  const ePriceSplit0 = escapeHTML(priceInt.replace(/\B(?=(\d{3})+(?!\d))/g, " "));
-  const ePriceSplit1 = escapeHTML(priceFrac);
-  const ePriceLabel = escapeHTML(priceInt + "," + priceFrac);
-  const eFeedbackPercent = positiveFeedbackPercent != null ? escapeHTML(positiveFeedbackPercent) : "";
-  // Only allow a plain color value inside the style attribute
-  const safeDeliveryColor = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i.test(whenDeliveryColor || "")
-    ? whenDeliveryColor
-    : "var(--m-color-text-secondary, #656565)";
-  // Photo gallery: arrows + dots (or a counter for many photos), hover preview is handled globally
-  const images = imagesOf(listingData);
-  const eThumb = escapeHTML(imgSize(images[0] || mainImg, "s360"));
-  const galleryNavHTML = images.length > 1
+// =====================================================================
+// Offer card — own compact layout: photo · title, seller, parameters · price and actions
+// =====================================================================
+const ICON_HEART = '<svg class="rz-heart-off" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 20s-7-4.3-9.2-8.6C1.3 8.3 3.1 4.5 6.6 4.5c2 0 3.4 1.1 4.2 2.4.3.5.9.5 1.2 0 .8-1.3 2.2-2.4 4.2-2.4 3.5 0 5.3 3.8 3.8 6.9C19 15.7 12 20 12 20z"/></svg>' +
+  '<svg class="rz-heart-on" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.4-4.5-9.9-9.2C.5 8.5 2.5 4 6.5 4c2.2 0 3.7 1.2 4.5 2.6C11.8 5.2 13.3 4 15.5 4c4 0 6 4.5 4.4 7.8C19.4 16.5 12 21 12 21z"/></svg>';
+const ICON_CART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2M9.5 20h.01M17 20h.01"/></svg>';
+const ICON_COMPARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5h6v14H4zM14 5h6v14h-6z"/></svg>';
+const SUPER_SELLER_IMG = '<picture><source media="(prefers-color-scheme: dark)" srcset="https://a.allegroimg.com/original/34e1bf/82d1aebc4a9db9bef96345fd1e99/dark-information-common-super-seller-236577cfa7"><img src="https://a.allegroimg.com/original/34dd95/40d81c26458ca692070c8ed7eae5/information-common-super-seller-236577cfa7" alt=""></picture>';
+const SMART_IMG = '<picture><source media="(prefers-color-scheme: dark)" srcset="https://a.allegroimg.com/original/34611c/c433ab0c4bf9a76e4f1f15b5dd1f/dark-brand-subbrand-smart-2ecf1fa38c.svg"><img class="rz-smart" src="https://a.allegroimg.com/original/343b4d/ed3f5c04412ab7bd70dd0a34f0cd/brand-subbrand-smart-d8bfa93f10.svg" alt="Smart!" title="Allegro Smart!"></picture>';
+
+const genListing = (p, idx) => {
+  if (!p || !p.seller || !p.url) return "";
+  const s = p.seller;
+  const eUrl = escapeHTML(p.url);
+  const eName = escapeHTML(p.name);
+  const dot = '<span class="rz-dot" aria-hidden="true">·</span>';
+
+  // Photo with gallery arrows (hover preview is handled globally)
+  const images = imagesOf(p);
+  const thumb = escapeHTML(imgSize(images[0] || p.mainImg, "s360"));
+  const galleryNav = images.length > 1
     ? '<button type="button" class="rz-nav rz-prev" data-rz-action="img-prev" aria-label="Poprzednie zdjęcie">‹</button>' +
       '<button type="button" class="rz-nav rz-next" data-rz-action="img-next" aria-label="Następne zdjęcie">›</button>' +
       (images.length <= 10
         ? '<div class="rz-dots">' + images.map((_, i) => (i ? "<span></span>" : '<span class="on"></span>')).join("") + "</div>"
         : '<div class="rz-dots rz-counter">1/' + images.length + "</div>")
     : "";
-  const isFav = !isLokalnie && favSet().has(favKey(listingData));
-  const inCompare = _compare.has(offerKey(listingData));
-  // Small labels under the title
+
+  // Labels: offer type, new, price change, promoted, description match
   const tags = [];
-  if (listingData.isNew) tags.push('<span class="rz-tag rz-tag-new">Nowa</span>');
-  if (listingData.priceDelta < 0) tags.push(`<span class="rz-tag rz-tag-down">Taniej o ${fmtPrice(-listingData.priceDelta)}</span>`);
-  else if (listingData.priceDelta > 0) tags.push(`<span class="rz-tag rz-tag-up">Drożej o ${fmtPrice(listingData.priceDelta)}</span>`);
-  if (listingData.isPromoted) tags.push('<span class="rz-tag rz-tag-promo" title="Sprzedawca zapłacił za wyróżnienie tej oferty">Promowana</span>');
-  if (_restored?.viewState?.desc?.matches.has(offerKey(listingData))) tags.push('<span class="rz-tag rz-tag-desc">Pasuje w opisie</span>');
-  const tagsHTML = tags.length ? `<div class="rz-tags">${tags.join("")}</div>` : "";
-  // Price with delivery stands out: it's what the buyer really pays
-  const priceN = parseAmount(price), shipN = parseAmount(priceShipping);
-  const deliveryHTML = listingData.freeShipping
-    ? '<p class="rz-delivery rz-free">Darmowa dostawa</p>'
-    : shipN && shipN - (priceN || 0) >= 0.01
-      ? `<p class="rz-delivery"><strong>${fmtPrice(shipN)}</strong> z dostawą</p>`
-      : "";
-  const timeLeftHTML = biddingTimeLeft != null
-    ? '<p class="mg9e_0 mvrt_0 mj7a_0 mh36_0 mpof_uk mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0 _1e32a_LO84T">' + daysLabel(biddingTimeLeft) + '</p>'
-    : '';
-  return `<li data-rz-item="${idx}" class="mb54_5r mg9e_0 mvrt_0 mj7a_0 mh36_0 mp4t_0 m3h2_0 mryx_0 munh_0 mh85_56 mr3m_0 mli2_0 m7er_k4"><article class="rz-card mx7m_1 mnyp_co mlkp_ag mjyo_6x mse2_k4 _1e32a_kdIMd">
-  <button type="button" class="rz-card-menu-btn" data-rz-action="menu" aria-label="Więcej opcji: ukryj ofertę, porównaj" title="Więcej opcji">⋯</button>
-  <div
-    class="mpof_ki mp7g_oh mh36_16 mh36_24_l mvrt_16 mvrt_24_l mg9e_8 mj7a_8 m7er_k4 mjyo_6x mgmw_3z m0ux_vh mp5q_jr m31c_kb _1e32a_R3NBG"
-  >
-    <div class="mpof_ki myre_zn m389_6m">
-      <div class="mpof_ki myre_zn m389_6m mse2_56 _1e32a_aUcl-">
-        <div class="mpof_ki mp7g_oh rz-gallery">
-          <div aria-hidden="true">
-            <a
-              href="${eUrl}"
-              rel="nofollow"
-              tabindex="-1"
-              class="msts_9u mg9e_0 mvrt_0 mj7a_0 mh36_0 mpof_ki m389_6m mx4z_6m m7f5_6m _1e32a_JQ-zn _1e32a_pBYpQ"
-              ><img
-                alt="${eName}"
-                loading="lazy"
-                src="${eThumb || eMainImg}"
-            /></a>
-          </div>
-          ${galleryNavHTML}
-        </div>
-      </div>
-    </div>
-    <div class="mh36_8 mjyo_6x _1e32a_2Cd7P" style="width: 100%;">
-      <div class="_1e32a_qDdj-">
-        ${
-          isLokalnie
-            ? '<div class="mzmg_f9 _1e32a_v6GqI"><div><div class="mzmg_f9"><p class="mgmw_3z mpof_z0 mgn2_12 mp4t_0 mryx_0">Prywatny sprzedawca</p></div></div></div>'
-            : isCompany
-              ? '<div class="mzmg_f9 _1e32a_v6GqI"><div><div class="mzmg_f9"><p class="mgmw_3z mpof_z0 mgn2_12 mp4t_0 mryx_0">Firma</p></div></div></div>'
-              : ""
-        }
-        <div class="_1e32a_meWPT _1e32a_WrGF-">
-        ${
-          isLokalnie && offerType
-            ? '<div class="mpof_ki mwdn_1 mgn2_12 m389_6m"><p class="mpof_uk mryx_0 mp4t_0">' + eOfferType.toUpperCase() + '</p></div>' +
-              (isBidding ? timeLeftHTML : '')
-            : isBidding
-              ? '<div class="mpof_ki mwdn_1 mgn2_12 m389_6m"><p class="mpof_uk mryx_0 mp4t_0">LICYTACJA</p></div>' + timeLeftHTML
-              : ""
-        }
-          <h2 class="m9qz_yp mqu1_16 mp4t_0 m3h2_0 mryx_0 munh_0">
-            <a
-              href="${eUrl}"
-              class="mgn2_14 mp0t_0a mgmw_wo mli8_k4 mqen_m6 l1o8h mj9z_5r l5s4b mpof_z0 mqu1_16 _1e32a_zIS-q"
-              >${eName}</a
-            >
-          </h2>
-          ${tagsHTML}
-          ${
-            isLokalnie
-              ? `<div class="mpof_ki mwdn_1 m389_6m m389_a6_m">
-            <p class="mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0"><span class="mgmw_wo">${eLogin}</span></p>
-          </div>`
-              : `<div class="mpof_ki mwdn_1 m389_6m m389_a6_m">
-            ${
-              isSuperSeller
-                ? '<p class="mpof_ki m389_6m msa3_z4 mgn2_12 mryx_0 mp4t_0">od <span class="mpof_ki mp7g_oh msa3_ae _1e32a_cwPPZ"><span class="mp7g_oh mpof_ki"><button aria-label="Super Sprzedawca zobacz szczegóły" aria-expanded="false" class="mgn2_12 mp0t_0a mqu1_g3 mli8_k4 mgmw_3z mx7m_0 mp4t_0 m3h2_0 mryx_0 munh_0 mg9e_0 mvrt_0 mj7a_0 mh36_0 mzmg_7i msts_n7"><picture><source media="(prefers-color-scheme: dark)" srcset="https://a.allegroimg.com/original/34e1bf/82d1aebc4a9db9bef96345fd1e99/dark-information-common-super-seller-236577cfa7"><img src="https://a.allegroimg.com/original/34dd95/40d81c26458ca692070c8ed7eae5/information-common-super-seller-236577cfa7" alt="Super Sprzedawcy" class="m7er_56 _1e32a_97Mma mpof_ki _1e32a_Do2eA"></picture></button><span class="mpof_5r mpof_3f_l mpof_3f"><span class="mjyo_6x mp7g_f6 mjb5_w6 msbw_2 mldj_2 mtag_2 mm2b_2 mgmw_wo msts_n6 m7er_k4 ti1554 ti1nw9 mpof_5r ti7yw2"></span></span></span></span> Super Sprzedawcy</p><div class="mh36_4 mvrt_4 mpof_z0">|</div>'
-                : '<div class="m3h2_4 mgn2_12">od</div>'
-            }
-            <div class="m3h2_8">
-              <p class="mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0">
-                <span class="mgmw_wo">${eLogin}</span>
-              </p>
-            </div>
-            ${
-              eFeedbackPercent
-                ? '<div class="m3h2_8"><p class="mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0">Poleca sprzedającego: <span class="mgmw_wo">' +
-                  eFeedbackPercent +
-                  "%</span></p></div>"
-                : ""
-            }
-            <p class="mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0">${escapeHTML(positiveFeedbackCount)} ocen</p>
-          </div>`
-          }
-          <div>
-            <dl class="mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0 mjru_k4 meqh_en msa3_ae m6ax_n4 mqu1_g3 _1e32a_hUR4a _1e32a_LsWHh">
-              ${(parameters || []).map(p => `<dt class="mpof_uk mp4t_0 m3h2_0 mryx_0 munh_0 mgmw_3z _1e32a_bkpJC">${escapeHTML(p?.name ?? "")}</dt> <dd class="mpof_uk mp4t_0 m3h2_0 mryx_0 munh_0 mgmw_wo mvrt_8">${escapeHTML([].concat(p?.values ?? []).join(", "))}</dd>`).join("")}
-            </dl>
-          </div>
-          <div class="mj7a_4 mg9e_4 _1e32a_IAwmj">
-            <div class="mpof_ki m389_0a mwdn_1 _1e32a_ZDCQ-">
-              <div class="msa3_z4 m3h2_8">
-                <p aria-label="${ePriceLabel}&nbsp;zł aktualna cena" tabindex="0" class="mp4t_0 m3h2_0 mryx_0 munh_0 mpof_uk">
-                  <span
-                    class="mli8_k4 msa3_z4 mqu1_1 mp0t_ji m9qz_yo mgmw_qw mgn2_27 mgn2_30_s"
-                    >${ePriceSplit0},<span class="mgn2_19 mgn2_21_s m9qz_yq">${ePriceSplit1}</span
-                    >&nbsp;<span class="mgn2_19 mgn2_21_s m9qz_yq"
-                      >zł</span
-                    ></span
-                  >
-                </p>
-              </div>
-  ${
-    isSmart
-      ? '<span class="mpof_92 mp7g_oh"><span class="mp7g_oh"><button aria-label="Allegro Smart! zobacz szczegóły" aria-expanded="false" class="mgn2_12 mp0t_0a mqu1_g3 mli8_k4 mgmw_3z mx7m_0 mp4t_0 m3h2_0 mryx_0 munh_0 mg9e_0 mvrt_0 mj7a_0 mh36_0 mzmg_7i msts_n7"><span class="mgn2_12 mpof_z0 mp4t_0 m3h2_0 mryx_0 munh_0"><span class="mpof_uk mryx_0 mp4t_0 _1e32a_sjD6n"><picture><source media="(prefers-color-scheme: dark)" srcset="https://a.allegroimg.com/original/34611c/c433ab0c4bf9a76e4f1f15b5dd1f/dark-brand-subbrand-smart-2ecf1fa38c.svg"><img src="https://a.allegroimg.com/original/343b4d/ed3f5c04412ab7bd70dd0a34f0cd/brand-subbrand-smart-d8bfa93f10.svg" alt="Smart!" class="mupj_ka mpof_vs _1e32a_joQWU"></picture></span></span></button><span class="mpof_5r mpof_3f_l"><span class="mjyo_6x mp7g_f6 mjb5_w6 msbw_2 mldj_2 mtag_2 mm2b_2 mgmw_wo msts_n6 m7er_k4 ti1554 ti1nw9 mpof_5r ti7yw2"></span></span></span></span>'
-      : ""
+  if (p.isLokalnie) tags.push(`<span class="rz-tag rz-tag-lokalnie">Allegro Lokalnie${p.offerType ? " · " + escapeHTML(p.offerType.toLowerCase()) : ""}</span>`);
+  else if (p.isBidding) tags.push(`<span class="rz-tag rz-tag-kind">Licytacja${p.biddingTimeLeft != null ? " · " + daysLabel(p.biddingTimeLeft) + " do końca" : ""}</span>`);
+  if (p.isNew) tags.push('<span class="rz-tag rz-tag-new">Nowa</span>');
+  if (p.priceDelta < 0) tags.push(`<span class="rz-tag rz-tag-down">Taniej o ${fmtPrice(-p.priceDelta)}</span>`);
+  else if (p.priceDelta > 0) tags.push(`<span class="rz-tag rz-tag-up">Drożej o ${fmtPrice(p.priceDelta)}</span>`);
+  if (p.isPromoted) tags.push('<span class="rz-tag rz-tag-promo" title="Sprzedawca zapłacił za wyróżnienie tej oferty">Promowana</span>');
+  if (_restored?.viewState?.desc?.matches.has(offerKey(p))) tags.push('<span class="rz-tag rz-tag-desc">Pasuje w opisie</span>');
+
+  // Seller in one line
+  const sellerBits = [];
+  if (p.isLokalnie) {
+    if (s.login && s.login !== "Allegro Lokalnie") sellerBits.push(`<span>${escapeHTML(s.login)}</span>`);
+    sellerBits.push("<span>prywatny sprzedawca</span>");
+  } else {
+    if (s.isSuperSeller) sellerBits.push(`<span class="rz-super" title="Super Sprzedawca">${SUPER_SELLER_IMG}Super Sprzedawca</span>`);
+    if (s.login) sellerBits.push(`<span class="rz-seller-login">${escapeHTML(s.login)}</span>`);
+    if (s.positiveFeedbackPercent != null) sellerBits.push(`<span>poleca ${escapeHTML(String(s.positiveFeedbackPercent).replace(".", ","))}%</span>`);
+    const count = Number(s.positiveFeedbackCount);
+    sellerBits.push(`<span>${Number.isFinite(count) ? `${count.toLocaleString("pl-PL")} ${plural(count, "ocena", "oceny", "ocen")}` : "brak ocen"}</span>`);
+    if (s.isCompany) sellerBits.push("<span>firma</span>");
   }
-            </div>
-          </div>
-          ${
-            isBiddingBuyNow
-              ? '<p class="mh36_0 mvrt_0 mp4t_0 m3h2_0 mryx_0 munh_0 mgn2_12 mqu1_g3 mpof_z0 mgmw_qw"><span class="msa3_z4 m9qz_yq m3h2_4">' +
-                escapeHTML(biddingBuyNowPrice) +
-                '&nbsp;zł</span><span class="m9qz_yp">kup teraz</span></p>'
-              : ""
-          }
-          ${deliveryHTML}
-          ${
-            whenDelivery
-              ? `<span class="mgn2_12 mpof_z0 mp4t_0 m3h2_0 mryx_0 munh_0">
-            <span class="mpof_uk mryx_0 mp4t_0 _1e32a_sjD6n">
-              <span
-                style="
-                  color: ${safeDeliveryColor};
-                  font-weight: bold;
-                  text-decoration: none;
-                "
-                >${eWhenDelivery}</span
-              >
-            </span>
-          </span>`
-              : ""
-          }
-          ${isLokalnie ? '<span class="mqu1_1"><picture><source media="(prefers-color-scheme: dark)" srcset="https://a.allegroimg.com/original/34cfc8/10ec4f874e53943e4874ec35cf46/dark-brand-subbrand-allegro-lokalnie-9ec666e2c7"><img src="https://a.allegroimg.com/original/34a54b/cf0e78534a3db96bc835307f3006/brand-subbrand-allegro-lokalnie-9d019981af" alt="Allegro Lokalnie"></picture></span>' : ""}
-        </div>
-        <div class="mg9e_4 mj7a_8 mpof_ki myre_zn myre_8v_l m389_a6 m389_6m_l m7f5_0a mp4t_0 mp4t_16_l _1e32a_orZUV">
-          ${ePopularityLabel ? '<div class="mpof_vs mgn2_12 mqu1_1 mgmw_3z"><span>' + ePopularityLabel + "</span></div>" : ""}
-          <div class="mpof_ki m389_6m mp4t_16 mp4t_0_l">
-            ${
-              isLokalnie
-                ? '<a href="' +
-                  eUrl +
-                  '" target="_blank" rel="noreferrer" class="mgn2_16 mp0t_0a m9qz_yq mp7g_oh mtsp_ib mli8_k4 mp4t_0 mryx_0 m911_5r mefy_5r mnyp_5r mdwl_5r msbw_rf mldj_rf mtag_rf mm2b_rf mqvr_2 mqen_m6 meqh_en m0qj_5r msts_n7 mh36_16 mvrt_16 mg9e_8 mj7a_8 mjir_sv m2ha_2 m8qd_vz mjt1_n2 m09p_40 b89vd mgmw_u5g mrmn_qo mrhf_u8 m31c_kb m0ux_fp btnch b8x7t munh_0 munh_16_l m3h2_0 m3h2_8_m" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;"><span>Zobacz ogłoszenie</span></a>'
-                : !isBidding || isBiddingBuyNow
-                  ? '<button type="button" data-rz-action="cart" class="mgn2_16 mp0t_0a m9qz_yq mp7g_oh mtsp_ib mli8_k4 mp4t_0 mryx_0 m911_5r mefy_5r mnyp_5r mdwl_5r msbw_rf mldj_rf mtag_rf mm2b_rf mqvr_2 mqen_m6 meqh_en m0qj_5r msts_n7 mh36_16 mvrt_16 mg9e_8 mj7a_8 mjir_sv m2ha_2 m8qd_vz mjt1_n2 m09p_40 b89vd mgmw_u5g mrmn_qo mrhf_u8 m31c_kb m0ux_fp btnch b8x7t munh_0 munh_16_l m3h2_0 m3h2_8_m"><span>dodaj do koszyka</span></button>'
-                  : ""
-            }${isLokalnie ? "" : `<button
-              type="button"
-              data-rz-action="fav"
-              title="${isFav ? "Usuń z ulubionych" : "Dodaj do ulubionych"}"
-              aria-label="Dodaj do ulubionych ${eName}"
-              class="rz-fav${isFav ? " rz-on" : ""} m7er_40 mp0t_0a m9qz_yq mp7g_oh mtsp_ib mli8_k4 mp4t_0 m3h2_0 mryx_0 munh_0 m911_5r mefy_5r mnyp_5r mdwl_5r msbw_rf mldj_rf mtag_rf mm2b_rf mqvr_2 mqen_m6 meqh_en m0qj_5r msts_n7 mjir_sv m2ha_2 m8qd_vz mjt1_n2 m09p_40 b89vd mqu1_1 mgn2_13 mg9e_0 mvrt_0 mj7a_0 mh36_0 mse2_40 mgmw_u5g mrmn_qo mrhf_u8 m31c_kb m0ux_fp b2mt3"
-            >
-              <picture
-                ><source
-                  media="(prefers-color-scheme: dark)"
-                  srcset="
-                    https://a.allegroimg.com/original/34da48/7daf74174cbab949125433930aba/dark-action-common-heart-d21a0d364b
-                  " />
-                <img
-                  src="https://a.allegroimg.com/original/342704/5df50ccf415c9dc190264897d100/action-common-heart-322d64f02b"
-                  alt=""
-                  aria-hidden="true"
-                  class="mjyo_6x meqh_en msa3_z4 mhd5_0m i29rk mse2_40 mg9e_4 mvrt_4 mj7a_4 mh36_4 m0s5_ki"
-              /></picture>
-              <svg class="rz-heart-on" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff5a00" d="M12 21s-7.4-4.5-9.9-9.2C.5 8.5 2.5 4 6.5 4c2.2 0 3.7 1.2 4.5 2.6C11.8 5.2 13.3 4 15.5 4c4 0 6 4.5 4.4 7.8C19.4 16.5 12 21 12 21z"/></svg>
-            </button>`}
-          </div>
-          <button type="button" class="rz-compare${inCompare ? " rz-on" : ""}" data-rz-action="compare" aria-pressed="${inCompare}"><span class="rz-box" aria-hidden="true"></span>Porównaj</button>
-        </div>
-      </div>
+
+  // Parameters in one line ("Stan: Nowy · Gwarancja: 12 miesięcy")
+  const params = (p.parameters || [])
+    .filter(x => x?.name && [].concat(x.values ?? []).join("").trim())
+    .slice(0, 4)
+    .map(x => `${escapeHTML(x.name)}: <b>${escapeHTML([].concat(x.values).join(", "))}</b>`);
+
+  // Price column
+  const priceNum = parseFloat(p.price);
+  const [pInt, pFrac] = (Number.isFinite(priceNum) ? priceNum.toFixed(2) : "0.00").split(".");
+  const priceHTML = `${escapeHTML(pInt.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0"))},<small>${escapeHTML(pFrac)}&nbsp;zł</small>`;
+  const priceN = parseAmount(p.price), shipN = parseAmount(p.priceShipping);
+  // One line with what matters for buying: total price, delivery date, popularity
+  const safeWhenColor = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d\s.,%]+\))$/i.test(p.whenDeliveryColor || "") ? p.whenDeliveryColor : "";
+  const ship = [];
+  if (p.isBiddingBuyNow) ship.push(`<span>kup teraz za <strong>${fmtPrice(p.biddingBuyNowPrice)}</strong></span>`);
+  if (p.freeShipping) ship.push('<span class="rz-free">darmowa dostawa</span>');
+  else if (shipN && shipN - (priceN || 0) >= 0.01) ship.push(`<span><strong>${fmtPrice(shipN)}</strong> z dostawą</span>`);
+  if (p.whenDelivery) ship.push(`<span class="rz-when"${safeWhenColor ? ` style="color:${safeWhenColor}"` : ""}>${escapeHTML(p.whenDelivery)}</span>`);
+  if (p.popularityLabel) ship.push(`<span>${escapeHTML(p.popularityLabel)}</span>`);
+
+  // Actions
+  const isFav = !p.isLokalnie && favSet().has(favKey(p));
+  const inCompare = _compare.has(offerKey(p));
+  const mainAction = p.isLokalnie
+    ? `<a class="rz-cart rz-ghost" href="${escapeHTML(offerAbsUrl(p))}" target="_blank" rel="noreferrer"><span>Zobacz ogłoszenie</span></a>`
+    : !p.isBidding || p.isBiddingBuyNow
+      ? `<button type="button" class="rz-cart" data-rz-action="cart">${ICON_CART}<span>Do koszyka</span></button>`
+      : `<a class="rz-cart rz-ghost" href="${eUrl}"><span>Licytuj</span></a>`;
+  const favBtn = p.isLokalnie ? "" : `<button type="button" class="rz-icon-btn rz-fav${isFav ? " rz-on" : ""}" data-rz-action="fav" title="${isFav ? "Usuń z ulubionych" : "Dodaj do ulubionych"}" aria-label="Ulubione: ${eName}">${ICON_HEART}</button>`;
+
+  return `<li data-rz-item="${idx}" class="rz-item">
+  <div class="rz-gallery">
+    <div aria-hidden="true"><a href="${eUrl}" rel="nofollow" tabindex="-1"><img alt="${eName}" loading="lazy" src="${thumb}"></a></div>
+    ${galleryNav}
+  </div>
+  <div class="rz-main">
+    <h2 class="rz-title"><a href="${eUrl}">${eName}</a></h2>
+    ${tags.length ? `<div class="rz-tags">${tags.join("")}</div>` : ""}
+    <div class="rz-seller">${sellerBits.join(dot)}</div>
+    ${params.length ? `<div class="rz-params" title="${escapeHTML(params.join(" · ").replace(/<\/?b>/g, ""))}">${params.join(dot)}</div>` : ""}
+    ${ship.length ? `<div class="rz-ship">${ship.join(dot)}</div>` : ""}
+  </div>
+  <div class="rz-side">
+    <div class="rz-price" aria-label="${escapeHTML(pInt + "," + pFrac)} zł"><span>${priceHTML}</span>${p.isSmart ? SMART_IMG : ""}</div>
+    <div class="rz-actions">
+      ${mainAction}${favBtn}
+      <button type="button" class="rz-icon-btn rz-cmp-btn${inCompare ? " rz-on" : ""}" data-rz-action="compare" aria-pressed="${inCompare}" title="Dodaj do porównania" aria-label="Porównaj">${ICON_COMPARE}</button>
+      <button type="button" class="rz-icon-btn rz-more" data-rz-action="menu" title="Więcej: ukryj ofertę lub sprzedawcę" aria-label="Więcej opcji">⋯</button>
     </div>
   </div>
-</article></li>`;
+</li>`;
 };
 
 // =====================================================================
