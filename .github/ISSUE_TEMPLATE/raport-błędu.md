@@ -43,7 +43,7 @@ Zrzut ekranu bardzo pomaga. Jeszcze lepiej, gdy widać na nim komunikaty skryptu
 - **System:** <!-- np. Windows 11, macOS, Android -->
 - **Przeglądarka:** <!-- np. Firefox, Chrome, Edge -->
 - **Menedżer skryptów:** <!-- np. Tampermonkey, Violentmonkey -->
-- **Wersja skryptu:** <!-- widoczna w menedżerze skryptów, np. 2026-12-08_08-30 -->
+- **Wersja skryptu:** <!-- widoczna w menedżerze skryptów, np. 2.0.0 -->
 - **Tryb szybkości:** <!-- z ustawień ⚙: Bezpieczna / Szybka / Bardzo szybka -->
 
 ### Coś jeszcze?
