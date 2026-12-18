@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Allegro – rozłącz te same oferty
 // @namespace    https://github.com/wierucha/allegro-rozlacz-oferty
-// @version      2026-12-08_08-30
-// @description  Przywraca rozłączanie ofert na Allegro: wszystkie oferty na jednej liście, z koszykiem, ulubionymi, galerią zdjęć i lokalnymi filtrami
+// @version      2.0.0
+// @description  Przywraca na Allegro rozłączanie ofert: wszystkie oferty na jednej liście, z koszykiem, ulubionymi, porównywarką, ukrywaniem sprzedawców, historią cen i szukaniem w opisach
 // @author       wierucha (fork projektu picakia/allegro-rozlacz-oferty)
 // @license      MIT
 // @homepageURL  https://github.com/wierucha/allegro-rozlacz-oferty
@@ -90,6 +90,13 @@ const SETTINGS_DEFAULTS = {
   blacklistEnabled: false,
   autoClearCookies: false,
   burstReset: false,
+  // 2.0
+  promotedMode: "end", // "normal" | "end" | "hide"
+  onlyFreeShipping: false,
+  groupBySeller: false,
+  trackPrices: true,
+  autoRestore: false,
+  autoRestoreMaxPages: 2,
 };
 const getSetting = key => {
   const raw = localStorage.getItem(SETTINGS_PREFIX + key);
@@ -109,6 +116,12 @@ const isCleanOffers = () => getSetting("cleanOffers");
 const isAutoClearCookies = () => getSetting("autoClearCookies");
 const isBurstReset = () => getSetting("burstReset");
 const isEarlyBlacklist = () => getSetting("earlyBlacklist");
+const promotedMode = () => (["normal", "end", "hide"].includes(getSetting("promotedMode")) ? getSetting("promotedMode") : "end");
+const isOnlyFreeShipping = () => getSetting("onlyFreeShipping");
+const isGroupBySeller = () => getSetting("groupBySeller");
+const isTrackPrices = () => getSetting("trackPrices");
+const isAutoRestore = () => getSetting("autoRestore");
+const autoRestoreMaxPages = () => Math.max(1, Number(getSetting("autoRestoreMaxPages")) || 2);
 
 let articleList = [];
 let _burstCount = 0;
@@ -153,17 +166,18 @@ const currentSpeed = () => {
 const wordsLabel = n => n + " " + plural(n, "słowo", "słowa", "słów");
 
 // Shared modal shell: overlay click, × and Esc close it
-const openModal = (id, html, onClose = () => {}) => {
+const openModal = (id, html, onClose = () => {}, { wide = false } = {}) => {
   if (document.getElementById(id)) return null;
   const overlay = document.createElement("div");
   overlay.id = id;
   overlay.className = "rz-modal-overlay";
-  overlay.innerHTML = `<div class="rz-modal" role="dialog" aria-modal="true">${html}</div>`;
+  overlay.innerHTML = `<div class="rz-modal${wide ? " rz-wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(overlay);
   const onKey = e => {
     if (e.key === "Escape" && overlay === [...document.querySelectorAll(".rz-modal-overlay")].pop()) close();
   };
   const close = () => {
+    if (!overlay.isConnected) return;
     document.removeEventListener("keydown", onKey, true);
     overlay.remove();
     onClose();
@@ -220,6 +234,13 @@ const openSettingsPopup = () => {
     const n = getBlacklist().length;
     return n ? `Na liście: ${wordsLabel(n)}.` : "Lista jest jeszcze pusta.";
   };
+  const hiddenDesc = () => {
+    const s = hiddenSellerNames().length, o = hiddenOffers().size;
+    if (!s && !o) return "Na razie nic nie ukryto. Ukryć ofertę albo sprzedawcę możesz przyciskiem ⋯ na karcie oferty.";
+    return "Ukryto " + [s ? `${s} ${plural(s, "sprzedawcę", "sprzedawców", "sprzedawców")}` : "", o ? `${o} ${plural(o, "ofertę", "oferty", "ofert")}` : ""]
+      .filter(Boolean).join(" i ") + ".";
+  };
+  const pm = promotedMode();
   const modal = openModal("settingsPopup", `
     <div class="rz-modal-head"><h3>Ustawienia rozłączania</h3><button type="button" class="rz-x" data-close aria-label="Zamknij">×</button></div>
 
@@ -242,6 +263,35 @@ const openSettingsPopup = () => {
         `Np. „etui”, „uszkodzony”. <span id="rzBlacklistInfo">${blDesc()}</span>`,
         isBlacklistEnabled(),
         '<button type="button" class="rz-link" id="sEditBlacklist">Edytuj słowa</button>')}
+      ${switchRow("onlyFreeShipping", "Tylko z darmową dostawą",
+        "Pokazuje wyłącznie oferty, za których dostawę nie trzeba dopłacać.",
+        isOnlyFreeShipping())}
+      <label class="rz-row">
+        <span class="rz-row-text"><span class="rz-row-title">Oferty promowane</span><span class="rz-row-desc">Sprzedawcy płacą Allegro za wyróżnienie tych ofert, więc często nie są najtańsze.</span></span>
+        <select class="rz-select" id="sPromoted">
+          <option value="normal"${pm === "normal" ? " selected" : ""}>pokazuj normalnie</option>
+          <option value="end"${pm === "end" ? " selected" : ""}>przenoś na koniec</option>
+          <option value="hide"${pm === "hide" ? " selected" : ""}>ukrywaj</option>
+        </select>
+      </label>
+      <div class="rz-row rz-row-static">
+        <span class="rz-row-text"><span class="rz-row-title">Ukryte oferty i sprzedawcy</span><span class="rz-row-desc" id="rzHiddenInfo">${hiddenDesc()}</span>
+        <button type="button" class="rz-link" id="sEditHidden">Zobacz listę ukrytych</button></span>
+      </div>
+    </section>
+
+    <section class="rz-section">
+      <h4>Wygodniejsze przeglądanie</h4>
+      ${switchRow("trackPrices", "Zapamiętuj oferty i ceny",
+        "Gdy znów rozłączysz to samo wyszukiwanie, nowe oferty i zmiany cen zostaną oznaczone. Wszystko zostaje tylko w tej przeglądarce.",
+        isTrackPrices(),
+        '<button type="button" class="rz-link" id="sClearHistory">Wyczyść zapamiętane ceny</button>')}
+      ${switchRow("groupBySeller", "Grupuj oferty według sprzedawców",
+        "Oferty jednego sprzedawcy są obok siebie — łatwiej kupić kilka rzeczy z jedną przesyłką.",
+        isGroupBySeller())}
+      ${switchRow("autoRestore", "Rozłączaj od razu małe wyszukiwania",
+        `Gdy wyników jest najwyżej ${autoRestoreMaxPages()} ${plural(autoRestoreMaxPages(), "strona", "strony", "stron")}, skrypt sam rozłączy oferty, bez klikania.`,
+        isAutoRestore())}
     </section>
 
     <section class="rz-section">
@@ -267,13 +317,17 @@ const openSettingsPopup = () => {
         <span class="rz-row-text"><span class="rz-row-title">Odstęp między nimi (ms)</span><span class="rz-row-desc">Większy odstęp to mniejsze ryzyko blokady.</span></span>
         <input id="sBurstStagger" class="rz-number" type="number" min="0" max="5000" value="${getBurstStaggerMs()}">
       </label>
+      <label class="rz-row">
+        <span class="rz-row-text"><span class="rz-row-title">Ile stron rozłączać bez klikania</span><span class="rz-row-desc">Dotyczy opcji „Rozłączaj od razu małe wyszukiwania”.</span></span>
+        <input id="sAutoPages" class="rz-number" type="number" min="1" max="10" value="${autoRestoreMaxPages()}">
+      </label>
     </details>
 
     <div class="rz-modal-foot">
       <button type="button" class="rz-link" id="sReset">Przywróć domyślne</button>
       <button type="button" class="rz-primary" data-close>Gotowe</button>
     </div>
-  `);
+  `, () => refreshView());
   if (!modal) return;
   const root = modal.overlay;
   const $ = sel => root.querySelector(sel);
@@ -292,6 +346,7 @@ const openSettingsPopup = () => {
       syncNumbers();
     }),
   );
+  $("#sPromoted").addEventListener("change", e => setSetting("promotedMode", e.target.value));
 
   // Clamp to the input's min/max; 0 is a valid stagger
   const readNumber = (input, fallback) => {
@@ -310,22 +365,36 @@ const openSettingsPopup = () => {
     });
   wireNumber("#sBurstLimit", "burstLimit");
   wireNumber("#sBurstStagger", "burstStaggerMs");
+  wireNumber("#sAutoPages", "autoRestoreMaxPages");
 
+  // Buttons inside a <label>: stop them from toggling the switch next to them
   $("#sEditBlacklist").addEventListener("click", e => {
-    e.preventDefault(); // the button sits inside a <label>: don't toggle the switch
+    e.preventDefault();
     openBlacklistPopup(() => {
       const info = $("#rzBlacklistInfo");
       if (info) info.textContent = blDesc();
       $('[data-setting="blacklistEnabled"]').checked = isBlacklistEnabled();
     });
   });
+  $("#sEditHidden").addEventListener("click", e => {
+    e.preventDefault();
+    openHiddenManager(() => {
+      const info = $("#rzHiddenInfo");
+      if (info) info.textContent = hiddenDesc();
+    });
+  });
+  $("#sClearHistory").addEventListener("click", async e => {
+    e.preventDefault();
+    await clearPriceHistory();
+    toast("Wyczyszczono zapamiętane oferty i ceny.", { type: "ok", timeout: 3500 });
+  });
 
   $("#sReset").addEventListener("click", () => {
-    // The word list itself is kept — only the options go back to defaults
+    // Word list and hidden offers are kept — only the options go back to defaults
     for (const key of Object.keys(SETTINGS_DEFAULTS)) localStorage.removeItem(SETTINGS_PREFIX + key);
     modal.close();
     openSettingsPopup();
-    toast("Przywrócono domyślne ustawienia (lista słów została bez zmian).", { type: "ok", timeout: 3500 });
+    toast("Przywrócono domyślne ustawienia. Lista słów i ukryte oferty zostały bez zmian.", { type: "ok", timeout: 4000 });
   });
 };
 
@@ -499,8 +568,29 @@ const showCaptchaAndWait = (responseText, { silentBlock = false, autoClick = tru
   return _captchaPromise;
 };
 
+// Adaptive pace: every sign of Allegro pushing back (429/403/network error) slows the next requests;
+// a run of good answers speeds them up again
+let _slow = 0, _okStreak = 0, _slowNoticeShown = false;
+const SLOW_DELAYS = [0, 400, 1000, 2000, 3500];
+const politeDelay = () => (_slow ? sleep(SLOW_DELAYS[_slow]) : null);
+const noteOk = () => {
+  if (_slow && ++_okStreak >= 25) {
+    _slow--;
+    _okStreak = 0;
+  }
+};
+const noteTrouble = () => {
+  _okStreak = 0;
+  _slow = Math.min(SLOW_DELAYS.length - 1, _slow + 1);
+  if (!_slowNoticeShown && _restoring) {
+    _slowNoticeShown = true;
+    toast("Allegro zaczyna ograniczać zapytania, więc skrypt zwalnia, żeby nie dostać blokady.", { type: "warn", timeout: 6000 });
+  }
+};
+
 const getOpboxJSON = async (link, retries = 10) => {
   try {
+    await politeDelay();
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(link, {
@@ -516,6 +606,7 @@ const getOpboxJSON = async (link, retries = 10) => {
       return getOpboxJSON(link, retries - 1);
     }
     if (res.status === 429 || res.status === 403) {
+      noteTrouble();
       const text = await res.text();
       console.error(`Failed to get Opbox json - STATUS: ${res.status}`);
       if (retries > 0) {
@@ -532,8 +623,10 @@ const getOpboxJSON = async (link, retries = 10) => {
       console.error(`Failed to get Opbox json - STATUS: ${res.status}`);
       return {};
     }
+    noteOk();
     return await res.json();
   } catch (err) {
+    noteTrouble();
     console.error(`Failed to get offers for ${link}`);
     console.error(err.message);
     // Network errors (ERR_CONNECTION_RESET, Failed to fetch, AbortError) during rate limiting
@@ -735,6 +828,8 @@ const generateLokalnieProduct = item => {
       positiveFeedbackCount: null,
     },
     isLokalnie: true,
+    isPromoted: item.badges.some(b => /wyróżn|promow/i.test(b)),
+    freeShipping: null,
     isSmart: item.isSmart,
     parameters: item.parameters,
     productState: item.parameters.find(p => p.name === "Stan")?.values?.[0] || null,
@@ -800,6 +895,26 @@ const extractImages = listingData => {
   }
   return images;
 };
+// Sponsored offers come through Allegro's click tracker; promoted/emphasized ones carry a flag.
+// Field names vary between API versions, so several are checked.
+const detectPromoted = (d, parsedUrl) => {
+  if (parsedUrl?.pathname === "/events/clicks") return true;
+  for (const k of ["promoted", "sponsored", "isPromoted", "isSponsored", "emphasized", "isEmphasized"]) {
+    if (d[k] === true) return true;
+  }
+  if (d.promotion && typeof d.promotion === "object" && Object.values(d.promotion).some(v => v === true)) return true;
+  return /sponsor|promot|advert/i.test(`${d.type || ""} ${d.placement || ""}`);
+};
+// true = free delivery, false = paid, null = unknown. "Free with Smart" is not free for everyone.
+const detectFreeShipping = (d, p) => {
+  if (d.shipping?.free === true || d.shipping?.freeDelivery === true) return true;
+  const text = JSON.stringify([d.shipping?.summary, d.shipping?.labels, d.badges?.logistics] || "").toLowerCase();
+  if (/darmow|gratis|bezpłatn/.test(text) && !/smart/.test(text)) return true;
+  const price = parseAmount(p.price), withDelivery = parseAmount(p.priceShipping);
+  if (price && withDelivery) return withDelivery - price < 0.005;
+  return null;
+};
+
 // Custom format for product
 const generateProduct = listingData => {
   //console.log(listingData);
@@ -858,6 +973,7 @@ const generateProduct = listingData => {
       biddingBuyNowPrice: 0,
       biddingTimeLeft: null,
       endingTime: listingData.publication?.endingTime,
+      isPromoted: detectPromoted(listingData, parsedUrl),
     };
 
     if (parsedProduct.isBidding) {
@@ -868,6 +984,7 @@ const generateProduct = listingData => {
         ? daysTillEnd(parsedProduct.endingTime)
         : null;
     }
+    parsedProduct.freeShipping = detectFreeShipping(listingData, parsedProduct);
   } catch (err) {
     console.log(listingData);
     console.error("Error when parsing article: ", err);
@@ -883,19 +1000,16 @@ const getListingElements = source =>
 
 const yieldToUI = () => new Promise(r => setTimeout(r, 1));
 
-const processProductPage = async (
-  DOM,
-  productLink,
-  currentPage,
-  productName,
-) => {
-  let opbox = await getOpboxJSON(productLink);
-  if (!opbox || !opbox.dataSources?.["listing-api-v3:allegro.listing:3.0"]) {
+const SRC_PRODUCT = "listing-api-v3:allegro.listing:3.0";
+const SRC_SEARCH = "listing-web-bff:allegro.listing:3.0";
+
+const processProductPage = async (productLink, productName) => {
+  let src = await fetchListingSource(productLink, SRC_PRODUCT);
+  if (!src) {
     console.error(`No listings from Opbox api for ${productLink}`);
     return;
   }
-  const pagination =
-    opbox.dataSources["listing-api-v3:allegro.listing:3.0"].metadata?.Pageable;
+  const pagination = src.metadata?.Pageable;
   if (!pagination) {
     console.error(`No pagination metadata from Opbox api for ${productLink}`);
     return;
@@ -906,52 +1020,37 @@ const processProductPage = async (
     : 1;
   for (let i = 1; i <= totalPages; i++) {
     if (_cancelRequested) return;
-    if (i > 1) progress.update({ sub: `Sprawdzam: ${productName || "grupa ofert"} · część ${i} z ${totalPages}` });
     if (i > 1) {
-      // Old code ran decodeURIComponent + URL, which turned %20 back into '+'
-      // (308 from Allegro) and broke values containing an encoded '&'
-      opbox = await getOpboxJSON(withPage(productLink, i));
-      if (!opbox.dataSources?.["listing-api-v3:allegro.listing:3.0"]) {
+      progress.update({ sub: `Sprawdzam: ${productName || "grupa ofert"} · część ${i} z ${totalPages}` });
+      src = await fetchListingSource(withPage(productLink, i), SRC_PRODUCT);
+      if (!src) {
         console.error(`No listings from Opbox api for nested page ${i} of ${productLink}`);
         continue;
       }
     }
-    const nestedProducts = getListingElements(
-      opbox.dataSources["listing-api-v3:allegro.listing:3.0"],
-    );
-
-    for (const nestedArticle of nestedProducts) {
+    for (const nestedArticle of getListingElements(src)) {
       const parsedProduct = generateProduct(nestedArticle);
       if (!parsedProduct.url) continue;
       articleList.push(parsedProduct);
     }
+    liveRefresh();
   }
 };
 
-const processSearchResults = async (
-  DOM,
-  queryParams,
-  nextLink,
-  pageCount,
-  currentPage,
-) => {
+const processSearchResults = async (queryParams, nextLink, pageCount, currentPage) => {
   const progressSplit = 100 / pageCount;
-  const opbox = await getOpboxJSON(nextLink);
-  if (!opbox.dataSources?.["listing-web-bff:allegro.listing:3.0"]) {
+  const src = await fetchListingSource(nextLink, SRC_SEARCH);
+  if (!src) {
     console.error(`No search results from Opbox api for ${nextLink}`);
     return;
   }
-  const productsToProcess = getListingElements(
-    opbox.dataSources["listing-web-bff:allegro.listing:3.0"],
-  );
+  const productsToProcess = getListingElements(src);
 
   // Read the blacklist once per page instead of once per article
   const earlyBlacklist = isEarlyBlacklist() && isBlacklistEnabled() ? getBlacklist() : [];
 
-  // loop through each article
-  let promiseArrayPrd = [];
+  const promiseArrayPrd = [];
   for (const [index, article] of productsToProcess.entries()) {
-    // Loading Bar management
     if (_cancelRequested) break;
     // Search pages take 0–85% of the bar; Allegro Lokalnie and tidying up share the rest
     progress.update({
@@ -973,50 +1072,34 @@ const processSearchResults = async (
 
     const articleLink = article.productizationLinks?.productPage?.url;
     if (!articleLink) {
-      // Article does not have "Porównaj x ofert" button
-      //console.log(article);
-
+      // Single offer, no "Porównaj X ofert" group behind it
       const parsedProduct = generateProduct(article);
       if (!parsedProduct.url) continue;
-
-      // Add product to array
       articleList.push(parsedProduct);
+      liveRefresh();
       continue;
     }
 
-    // Generate link for product page — merge queryParams without duplicating keys already in articleLink
+    // Product page link — merge queryParams without duplicating keys already in articleLink
     const articleURL = new URL(articleLink, location.origin);
-    const mainParams = new URLSearchParams(queryParams);
-    for (const [key, value] of mainParams) {
-      if (!articleURL.searchParams.has(key)) {
-        articleURL.searchParams.append(key, value);
-      }
+    for (const [key, value] of new URLSearchParams(queryParams)) {
+      if (!articleURL.searchParams.has(key)) articleURL.searchParams.append(key, value);
     }
     // Always start the product page at page 1 (old code inherited ?p=N from the search page)
     articleURL.searchParams.delete("p");
     // URLSearchParams.toString() encodes spaces as '+', Allegro requires '%20'
     const fetchLink = urlWithSpaces(articleURL);
 
-    if (isFastMode()) {
-      if (_burstCount < getBurstLimit()) {
-        // Burst phase: fire with small stagger to fill the bucket
-        _burstCount++;
-        promiseArrayPrd.push(
-          processProductPage(DOM, fetchLink, currentPage, article.name),
-        );
-        await new Promise(r => setTimeout(r, getBurstStaggerMs()));
-      } else {
-        // Post-burst: sequential (API latency ~500ms is natural rate limit)
-        await processProductPage(DOM, fetchLink, currentPage, article.name);
-      }
+    // Fast modes fire a first batch in parallel — unless Allegro already started pushing back
+    if (isFastMode() && !_slow && _burstCount < getBurstLimit()) {
+      _burstCount++;
+      promiseArrayPrd.push(processProductPage(fetchLink, article.name));
+      await sleep(getBurstStaggerMs());
     } else {
-      // Get products using recursive fn
-      await processProductPage(DOM, fetchLink, currentPage, article.name);
+      await processProductPage(fetchLink, article.name);
     }
   }
-  if (isFastMode()) {
-    await Promise.all(promiseArrayPrd);
-  }
+  await Promise.all(promiseArrayPrd);
 };
 
 let _restoring = false;
@@ -1031,6 +1114,11 @@ const restore = async () => {
     progress.error(err.message);
     const btn = getDOM().rozlaczButton;
     if (btn) btn.style.display = "";
+    // Keep whatever was already shown on the list
+    if (_restored?.live) {
+      _restored.live = false;
+      refreshView();
+    }
   } finally {
     _restoring = false;
   }
@@ -1073,6 +1161,7 @@ const progress = (() => {
         <div class="rz-panel-main"><div class="rz-panel-title"></div><div class="rz-panel-sub"></div></div>
         <div class="rz-panel-count"><strong>0</strong><span>ofert</span></div>
         <button type="button" class="rz-panel-action"></button>
+        <button type="button" class="rz-panel-close" aria-label="Zamknij" title="Zamknij">×</button>
       </div>
       <div class="rz-panel-progress"><div class="rz-panel-bar"><div class="rz-panel-fill"></div></div><span class="rz-panel-pct">0%</span></div>
       <ol class="rz-panel-steps">
@@ -1080,11 +1169,12 @@ const progress = (() => {
         <li data-step="lokalnie">Allegro Lokalnie</li>
         <li data-step="finish">Porządkowanie</li>
       </ol>`;
+    el.querySelector(".rz-panel-close").addEventListener("click", () => hide());
     el.querySelector(".rz-panel-action").addEventListener("click", () => {
       if (st.status === "working") {
         _cancelRequested = true;
-        update({ title: "Przerywam…", sub: "Kończę bieżące zapytanie i pokażę to, co już znalazłem." });
-      } else if (st.status === "error") {
+        update({ title: "Przerywam…", sub: "Kończę bieżące zapytanie i pokażę oferty znalezione do tej pory." });
+      } else if (st.status === "error" || st.status === "cancelled") {
         restore();
       } else {
         hide();
@@ -1131,7 +1221,7 @@ const progress = (() => {
       li.classList.toggle("active", i === stepIdx);
     });
     el.querySelector(".rz-panel-action").textContent =
-      working ? "Przerwij" : st.status === "error" ? "Spróbuj ponownie" : "Zamknij";
+      working ? "Przerwij" : st.status === "error" ? "Spróbuj ponownie" : st.status === "cancelled" ? "Wznów" : "Zamknij";
   };
 
   const update = patch => {
@@ -1165,37 +1255,34 @@ const progress = (() => {
     // Shown after local filters change what's visible
     filterInfo: (shown, total) => {
       if (!el || st.hidden || (st.status !== "done" && st.status !== "cancelled")) return;
-      update({ sub: shown === total ? st.baseSub : `Filtry: widać ${shown} z ${total} ${offersWord(total)}` });
+      update({ sub: shown === total ? st.baseSub : `Po filtrach widać ${shown} z ${total} ${total === 1 ? "oferty" : "ofert"}` });
     },
     attach,
     get status() { return st.hidden ? null : st.status; },
   };
 })();
 
+const RESUME_KEY = "allegro_rozlacz_resume";
+
 const restoreImpl = async () => {
   _burstCount = 0;
+  _slow = 0;
+  _okStreak = 0;
+  _slowNoticeShown = false;
+  _liveCount = -1;
   articleList = []; // don't carry offers over from a previous run
-  _restored = null; // stop the local-filter watcher while a fresh restore runs
+  _restored = null;
   _rendered = [];
   hideOurList();
-  let DOM = getDOM();
+  const DOM = getDOM();
 
   if (!DOM.mainArticles) {
-    throw new Error("Nie znaleziono listy ofert na stronie (zmienił się układ Allegro?)");
+    throw new Error("Nie znaleziono listy ofert na stronie. Możliwe, że Allegro zmieniło wygląd strony.");
   }
   if (DOM.aiShit) DOM.aiShit.style.display = "none";
 
   progress.start();
   if (DOM.rozlaczButton) DOM.rozlaczButton.style.display = "none";
-
-  // Get sorting option
-  /*
-  m - trafność: największa, qd - popularność: największa
-  p - cena: od najniższej, pd - cena: od najwyższej
-  d - cena z dostawą: od najniższej, dd - cena z dostawą: od najwyższej
-  t - czas do końca: najmniej, n - czas dodania: najnowsze
-  prd - ocena produktu: najwyższa
-  */
 
   const mainURL = new URL(window.location.href);
   // Start from page 1 no matter which page the button was clicked on
@@ -1204,24 +1291,33 @@ const restoreImpl = async () => {
   const mainURLQuery = new URLSearchParams(mainURL.search);
   mainURLQuery.delete("string");
   // URLSearchParams encodes spaces as '+', but Allegro requires '%20' (308 redirects otherwise)
-  const queryParams = mainURLQuery.toString().replaceAll('+', '%20');
+  const queryParams = mainURLQuery.toString().replaceAll("+", "%20");
   const pageCount = Math.max(1, parseInt(DOM.pagination?.innerText, 10) || 1);
   const order = mainURL.searchParams.get("order");
-
   console.log(`Sorting set to ${order} - Page count ${pageCount}`);
 
-  // Get all listings
+  // An unfinished run of the same search (cancelled, blocked, page reloaded) continues from memory
+  const sig = searchSignature(mainURL);
+  let resumeSig = null;
+  try {
+    resumeSig = sessionStorage.getItem(RESUME_KEY);
+    sessionStorage.setItem(RESUME_KEY, sig);
+  } catch (e) {}
+  _useFetchCache = resumeSig === sig;
+  idbCleanupStore("fetch", "t", FETCH_TTL);
+  if (_useFetchCache) progress.update({ sub: "Wznawiam — to, co już pobrano, biorę z pamięci" });
+
+  // Offers show up on the list while the rest is still being fetched
+  _restored = { baseURL: mainURL, products: [], href: location.href, savedAt: Date.now(), live: true };
+
   for (let i = 1; i <= pageCount; i++) {
     if (_cancelRequested) break;
     progress.update({ title: `Rozłączam oferty… strona ${i} z ${pageCount}`, sub: "Wczytuję stronę wyników" });
-    // Old code appended "&p=N" to the raw href, which duplicated p (and broke on pages with a #hash)
-    const nextLink = withPage(mainURL, i);
-
     // Search pages always processed sequentially (burst happens inside for product pages)
-    await processSearchResults(DOM, queryParams, nextLink, pageCount, i);
+    await processSearchResults(queryParams, withPage(mainURL, i), pageCount, i);
   }
 
-  // Fetch Allegro Lokalnie offers
+  // Allegro Lokalnie offers
   const lokalnieURL = _cancelRequested ? null : buildLokalnieURL(mainURL);
   if (lokalnieURL) {
     progress.update({ step: "lokalnie", percent: 85, title: "Szukam też na Allegro Lokalnie…", sub: "Ogłoszenia prywatnych sprzedawców" });
@@ -1233,24 +1329,21 @@ const restoreImpl = async () => {
       const lokalnieHTML = await gmFetch(lokalnieURL);
       const { items: lokalnieItems, pagesCount: lokalniePages } = parseLokalnieHTML(lokalnieHTML);
       console.log(`Allegro Lokalnie: found ${lokalnieItems.length} offers on page 1/${lokalniePages}`);
-      for (const item of lokalnieItems) {
-        articleList.push(generateLokalnieProduct(item));
-      }
+      for (const item of lokalnieItems) articleList.push(generateLokalnieProduct(item));
+      liveRefresh();
       for (let lp = 2; lp <= lokalniePages; lp++) {
         if (_cancelRequested) break;
         progress.update({ percent: 85 + (10 * (lp - 1)) / lokalniePages, sub: `Strona ${lp} z ${lokalniePages}` });
         const pageURL = new URL(lokalnieURL);
         pageURL.searchParams.set("page", lp);
         try {
-          const nextHTML = await gmFetch(pageURL.href);
-          const { items: nextItems } = parseLokalnieHTML(nextHTML);
+          const { items: nextItems } = parseLokalnieHTML(await gmFetch(pageURL.href));
           console.log(`Allegro Lokalnie: found ${nextItems.length} offers on page ${lp}/${lokalniePages}`);
           if (nextItems.length === 0) break; // ran past the last real page
-          for (const item of nextItems) {
-            articleList.push(generateLokalnieProduct(item));
-          }
+          for (const item of nextItems) articleList.push(generateLokalnieProduct(item));
+          liveRefresh();
         } catch (err) {
-          // One bad page no longer throws away all the remaining ones
+          // One bad page doesn't throw away the remaining ones
           console.error(`Failed to fetch Allegro Lokalnie page ${lp}`, err);
         }
       }
@@ -1259,85 +1352,43 @@ const restoreImpl = async () => {
     }
   }
 
-  let toDeduplicate = articleList;
-
-  // Clean results — only possible when there is a search phrase (category pages have none)
-  const searchPhrase = mainURL.searchParams.get("string")?.trim();
-  if (isCleanOffers() && searchPhrase) {
-    await yieldToUI();
-    const keywords = searchPhrase
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
-    toDeduplicate = articleList.filter(item => {
-      const itemNameLower = String(item.name || "").toLowerCase();
-      const missing = keywords.find(keyword => !itemNameLower.includes(keyword));
-      if (missing) {
-        console.log(`Item: "${item.name}" does not include word ${missing}, removing...`);
-        return false;
-      }
-      return true;
-    });
-  }
-
-  // De-duplicate by offerId, falling back to URL (Set instead of O(n²) findIndex)
   const cancelled = _cancelRequested;
-  const foundTotal = articleList.length;
-  const irrelevantRemoved = foundTotal - toDeduplicate.length;
   progress.update({ step: "finish", percent: 96, title: "Porządkuję wyniki…", sub: "Usuwam powtórzenia i sortuję" });
   await yieldToUI();
-  const seen = new Set();
-  let uniqueProducts = toDeduplicate.filter(item => {
-    const key = item.offerId ? "id:" + item.offerId : "url:" + item.url;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const { products, stats } = buildProducts(articleList, mainURL);
+  const history = await annotateHistory(products, sig);
+  console.log(`[Rozłącz] ${products.length} offers, ${products.filter(p => p.isPromoted).length} promoted, ` +
+    `${products.filter(p => p.freeShipping).length} with free delivery`);
 
-  // Blacklist filtering
-  let blacklistRemoved = 0;
-  const duplicatesRemoved = toDeduplicate.length - uniqueProducts.length;
-  const blacklist = isBlacklistEnabled() ? getBlacklist() : [];
-  if (blacklist.length > 0) {
-    await yieldToUI();
-    const beforeCount = uniqueProducts.length;
-    uniqueProducts = uniqueProducts.filter(item => {
-      const hit = isBlacklisted(item.name, blacklist);
-      if (hit) {
-        console.log(`Blacklist: "${item.name}" contains "${hit}", removing...`);
-        return false;
-      }
-      return true;
-    });
-    blacklistRemoved = beforeCount - uniqueProducts.length;
-    console.log(`Blacklist removed ${blacklistRemoved} offers`);
-  }
-
-  // Remember the restored offers: sorting and narrowing filters are then applied locally
-  await yieldToUI();
-  _restored = { baseURL: mainURL, products: uniqueProducts, href: location.href, savedAt: Date.now() };
+  _restored.products = products;
+  _restored.live = false;
+  _restored.savedAt = Date.now();
   saveRestoredCache();
   applyUrlFilters();
+  if (!cancelled) {
+    try { sessionStorage.removeItem(RESUME_KEY); } catch (e) {}
+  }
 
-  const n = uniqueProducts.length;
+  const n = products.length;
   const notes = [`Posortowane ${sortLabel(new URL(location.href).searchParams.get("order"))}`];
-  if (duplicatesRemoved) notes.push(`pominięto ${duplicatesRemoved} ${plural(duplicatesRemoved, "powtórzenie", "powtórzenia", "powtórzeń")}`);
-  if (irrelevantRemoved) notes.push(`ukryto ${irrelevantRemoved} nietrafnych`);
-  if (blacklistRemoved) notes.push(`ukryto ${blacklistRemoved} z wybranymi słowami`);
+  if (history.newCount) notes.push(`${history.newCount} ${plural(history.newCount, "nowa", "nowe", "nowych")} od ostatniego razu`);
+  if (history.cheaperCount) notes.push(`${history.cheaperCount} ${plural(history.cheaperCount, "potaniała", "potaniały", "potaniało")}`);
+  if (stats.duplicates) notes.push(`pominięto ${stats.duplicates} ${plural(stats.duplicates, "powtórzenie", "powtórzenia", "powtórzeń")}`);
+  if (stats.irrelevant) notes.push(`ukryto ${stats.irrelevant} nietrafnych`);
+  if (stats.wordHidden) notes.push(`ukryto ${stats.wordHidden} z wybranymi słowami`);
   const baseSub = notes.join(" · ");
   progress.done({
     status: cancelled ? "cancelled" : "done",
     title: cancelled
       ? `Przerwano — pokazuję to, co udało się znaleźć: ${n} ${offersWord(n)}`
       : n ? `Gotowe! ${n} ${offersWord(n)} na jednej liście` : "Gotowe, ale nie znaleziono żadnych ofert",
-    sub: baseSub,
+    sub: cancelled ? `${baseSub} · „Wznów” dokończy pobieranie` : baseSub,
     baseSub,
   });
   _cancelRequested = false;
 
   // Clear DataDome cookies after finishing
-  const cookiesToClear = ["datadome", "wdctx"];
-  for (const name of cookiesToClear) {
+  for (const name of ["datadome", "wdctx"]) {
     document.cookie = name + "=; Max-Age=0; Domain=.allegro.pl; Path=/;";
     document.cookie = name + "=; Max-Age=0; Path=/;";
   }
@@ -1360,7 +1411,7 @@ const waitFor = async (fn, timeout = 10000, every = 250) => {
   return null;
 };
 
-const toast = (message, { link, linkText, type = "info", timeout = 5000 } = {}) => {
+const toast = (message, { link, linkText, action, type = "info", timeout = 5000 } = {}) => {
   let box = document.getElementById("rzToasts");
   if (!box) {
     box = document.createElement("div");
@@ -1377,6 +1428,17 @@ const toast = (message, { link, linkText, type = "info", timeout = 5000 } = {}) 
     a.rel = "noopener";
     a.textContent = linkText || "Otwórz";
     el.append(" ", a);
+  }
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "rz-toast-btn";
+    b.textContent = action.label;
+    b.addEventListener("click", () => {
+      el.remove();
+      action.onClick();
+    });
+    el.append(" ", b);
   }
   box.appendChild(el);
   setTimeout(() => el.remove(), timeout);
@@ -1497,14 +1559,17 @@ const filterTest = (key, b, c, products) => {
   return null;
 };
 
+const FILTER_NAMES = { price_from: "cena od", price_to: "cena do", string: "szukana fraza", stan: "stan", sm: "Smart", order: "sortowanie" };
+const filterName = key => FILTER_NAMES[key.toLowerCase()] || key.replace(/[-_]+/g, " ");
+
 // Compare the URL the offers were restored for with the current one
 const buildLocalFilter = (base, cur, products) => {
   if (base.pathname !== cur.pathname) {
-    return { ok: false, reason: "Zmieniono kategorię — tego nie da się zastosować na pobranych ofertach." };
+    return { ok: false, reason: "Zmieniono kategorię, a pobrane oferty dotyczą poprzedniej." };
   }
   const tests = [];
   const bt = offerTypesOf(base.searchParams), ct = offerTypesOf(cur.searchParams);
-  if (![...ct].every(t => bt.has(t))) return { ok: false, reason: "Zmiana rodzaju oferty poszerza wyniki." };
+  if (![...ct].every(t => bt.has(t))) return { ok: false, reason: "Po zmianie rodzaju oferty wyników będzie więcej niż pobranych ofert." };
   if (ct.size < bt.size) {
     tests.push(item => (item.isBidding ? ct.has("auction") || (ct.has("buynow") && item.isBiddingBuyNow) : ct.has("buynow")));
   }
@@ -1513,10 +1578,10 @@ const buildLocalFilter = (base, cur, products) => {
     if (isIgnoredParam(key) || key === "offerTypeBuyNow" || key === "offerTypeAuction") continue;
     const b = base.searchParams.getAll(key), c = cur.searchParams.getAll(key);
     if (sameValues(b, c)) continue;
-    if (!c.length) return { ok: false, reason: `Usunięto filtr „${key}” — to poszerza wyniki.` };
+    if (!c.length) return { ok: false, reason: `Bez filtra „${filterName(key)}” wyników będzie więcej niż pobranych ofert.` };
     const t = filterTest(key, b, c, products);
-    if (!t) return { ok: false, reason: `Filtra „${key}” nie da się zastosować na pobranych ofertach.` };
-    if (t.widens) return { ok: false, reason: `Zmiana filtra „${key}” poszerza wyniki.` };
+    if (!t) return { ok: false, reason: `Filtra „${filterName(key)}” nie da się uwzględnić bez ponownego pobrania ofert.` };
+    if (t.widens) return { ok: false, reason: `Po zmianie filtra „${filterName(key)}” wyników będzie więcej niż pobranych ofert.` };
     tests.push(t.test);
   }
   return { ok: true, active: tests.length > 0, test: item => tests.every(t => t(item)) };
@@ -1531,6 +1596,106 @@ const ourListShown = () => {
   return !!ul && ul.isConnected && document.documentElement.classList.contains("rz-active") && ul.getClientRects().length > 0;
 };
 let _renderCount = 0;
+
+// ---------------------------------------------------------------------
+// What the list shows: URL filters → hidden offers/sellers → toolbar filters → sort → promoted
+// ---------------------------------------------------------------------
+const offerKey = p => favKey(p);
+const sellerKey = p => (p?.isLokalnie ? "" : String(p?.seller?.login || "").trim().toLowerCase());
+const fmtPrice = v => {
+  const n = typeof v === "number" ? v : parseAmount(v);
+  if (n === null) return "";
+  const [i, f] = n.toFixed(2).split(".");
+  return i.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + "," + f + "\u00a0zł";
+};
+
+const computeView = (base, order) => {
+  const vs = _restored.viewState;
+  const hs = hiddenSellers(), ho = hiddenOffers();
+  let hiddenCount = 0;
+  let list = base.filter(p => {
+    if (ho.has(offerKey(p)) || (sellerKey(p) && hs.has(sellerKey(p)))) {
+      hiddenCount++;
+      return false;
+    }
+    return true;
+  });
+  const stats = {
+    baseCount: base.length,
+    hiddenCount,
+    newCount: list.filter(p => p.isNew).length,
+    cheaperCount: list.filter(p => p.priceDelta < 0).length,
+    promotedCount: list.filter(p => p.isPromoted).length,
+    freeKnown: list.some(p => p.freeShipping !== null && p.freeShipping !== undefined),
+  };
+  if (isOnlyFreeShipping()) list = list.filter(p => p.freeShipping === true);
+  if (vs.onlyNew) list = list.filter(p => p.isNew);
+  if (vs.onlyCheaper) list = list.filter(p => p.priceDelta < 0);
+  if (vs.desc) list = list.filter(p => vs.desc.matches.has(offerKey(p)));
+  const mode = promotedMode();
+  if (mode === "hide") list = list.filter(p => !p.isPromoted);
+  list = sortProducts(list, order);
+  if (mode === "end") list = [...list.filter(p => !p.isPromoted), ...list.filter(p => p.isPromoted)];
+  return { list, stats };
+};
+
+// Seller groups keep the order of each seller's best offer in the current sort
+const renderItems = list => {
+  if (!isGroupBySeller()) return list.map(genListing).join("");
+  const groups = new Map();
+  list.forEach((p, i) => {
+    const k = p.isLokalnie ? "\u0001lokalnie" : sellerKey(p) || "\u0002nieznany";
+    if (!groups.has(k)) groups.set(k, { first: p, idx: [] });
+    groups.get(k).idx.push(i);
+  });
+  let html = "";
+  for (const [k, g] of groups) {
+    const lokalnie = k === "\u0001lokalnie";
+    const login = lokalnie ? "" : g.first.seller?.login || "";
+    const name = lokalnie ? "Allegro Lokalnie" : login || "Nieznany sprzedawca";
+    const prices = g.idx.map(i => parseAmount(list[i].price)).filter(n => n > 0);
+    const meta = [`${g.idx.length} ${offersWord(g.idx.length)}`];
+    if (prices.length) meta.push("od " + fmtPrice(Math.min(...prices)));
+    if (lokalnie) meta.push("prywatni sprzedawcy");
+    else if (g.first.seller?.isSuperSeller) meta.push("Super Sprzedawca");
+    html += `<li class="rz-seller-head" data-rz-seller="${escapeHTML(login)}">
+      <div class="rz-seller-info"><span class="rz-seller-name">${escapeHTML(name)}</span><span class="rz-seller-meta">${escapeHTML(meta.join(" · "))}</span></div>
+      ${login ? '<button type="button" class="rz-link-btn" data-rz-action="hide-seller-head">Ukryj tego sprzedawcę</button>' : ""}
+    </li>`;
+    html += g.idx.map(i => genListing(list[i], i)).join("");
+  }
+  return html;
+};
+
+const renderToolbar = tb => {
+  const s = _restored.viewStats || {};
+  const vs = _restored.viewState;
+  const shown = _restored.view.length;
+  const total = s.baseCount ?? _restored.products.length;
+  const count = n => ` <span class="rz-chip-count">${n}</span>`;
+  const chip = (key, label, on, extra = "", title = "") =>
+    `<button type="button" class="rz-chip${on ? " on" : ""}" data-rz-tb="${key}" aria-pressed="${on}"${title ? ` title="${title}"` : ""}>${label}${extra}</button>`;
+  const pm = promotedMode();
+  const live = _restored.live ? '<span class="rz-spinner rz-small" aria-hidden="true"></span>' : "";
+  tb.innerHTML = `
+    <div class="rz-tb-count">${live}<span>${_restored.live ? "Wczytuję… " : ""}Pokazuję <strong>${shown.toLocaleString("pl-PL")}</strong> z ${total.toLocaleString("pl-PL")} ${total === 1 ? "oferty" : "ofert"}</span></div>
+    <div class="rz-tb-chips">
+      ${s.freeKnown || isOnlyFreeShipping() ? chip("free", "Darmowa dostawa", isOnlyFreeShipping()) : ""}
+      ${s.newCount || vs.onlyNew ? chip("new", "Nowe", vs.onlyNew, count(s.newCount), "Oferty, których nie było przy poprzednim rozłączeniu tego wyszukiwania") : ""}
+      ${s.cheaperCount || vs.onlyCheaper ? chip("cheaper", "Potaniały", vs.onlyCheaper, count(s.cheaperCount), "Oferty tańsze niż przy poprzednim rozłączeniu") : ""}
+      ${chip("group", "Według sprzedawców", isGroupBySeller(), "", "Pokaż oferty każdego sprzedawcy razem")}
+      ${vs.desc
+        ? chip("desc", `W opisach: „${escapeHTML(vs.desc.phrase)}”`, true, ' <span aria-hidden="true">✕</span>', "Kliknij, żeby wyłączyć")
+        : chip("desc", "Szukaj w opisach", false, "", "Sprawdź, które oferty mają podane słowa w opisie")}
+      ${s.promotedCount || pm === "hide" ? `<label class="rz-tb-select">Promowane:
+        <select data-rz-tb="promo">
+          <option value="normal"${pm === "normal" ? " selected" : ""}>bez zmian</option>
+          <option value="end"${pm === "end" ? " selected" : ""}>na koniec</option>
+          <option value="hide"${pm === "hide" ? " selected" : ""}>ukryj</option>
+        </select></label>` : ""}
+      ${s.hiddenCount ? chip("hidden", "Ukryte", false, count(s.hiddenCount), "Zobacz i zmień listę ukrytych ofert i sprzedawców") : ""}
+    </div>`;
+};
 
 // Idempotent: cheap when everything is already in place, so the watcher can call it often
 const renderView = () => {
@@ -1552,6 +1717,13 @@ const renderView = () => {
     if (!host) return false; // listing not rendered yet; the watcher retries
     host.prepend(ul);
   }
+  let tb = document.getElementById("rzToolbar");
+  if (!tb) {
+    tb = document.createElement("div");
+    tb.id = "rzToolbar";
+    tb.className = "rz-toolbar";
+  }
+  if (ul.previousElementSibling !== tb) ul.before(tb);
   document.documentElement.classList.add("rz-active");
   const aiShit = getDOM().aiShit;
   if (aiShit && aiShit.style.display !== "none") aiShit.style.display = "none";
@@ -1560,12 +1732,16 @@ const renderView = () => {
   if (ul._rzView !== _restored.view) {
     ul._rzView = _restored.view;
     hidePreview();
+    closeCardMenu();
     _rendered = _restored.view;
-    const items = _rendered.map(genListing).join("");
-    ul.innerHTML =
-      items || '<li data-rz-item="-1" style="padding:32px;text-align:center;list-style:none;">Brak ofert spełniających wybrane filtry.</li>';
+    ul.innerHTML = renderItems(_rendered) ||
+      `<li data-rz-item="-1" class="rz-empty">${_restored.live ? "Szukam ofert…" : "Brak ofert spełniających wybrane filtry."}</li>`;
+    renderToolbar(tb);
+    syncCompareUI();
     _renderCount++;
-    console.log(`[Rozłącz] Rendered ${_rendered.length} offers (render #${_renderCount}), placed ${anchor ? "before Allegro's list" : "in .opbox-listing"}`);
+    if (!_restored.live) {
+      console.log(`[Rozłącz] Rendered ${_rendered.length} offers (render #${_renderCount}), placed ${anchor ? "before Allegro's list" : "in .opbox-listing"}`);
+    }
     progress.filterInfo(_restored.view.length, _restored.products.length);
   }
   return true;
@@ -1574,11 +1750,12 @@ const renderView = () => {
 // Show Allegro's own list again
 const hideOurList = () => {
   document.documentElement.classList.remove("rz-active");
-  const ul = document.getElementById("rzList");
-  if (ul) ul.remove();
+  document.getElementById("rzList")?.remove();
+  document.getElementById("rzToolbar")?.remove();
   const aiShit = getDOM().aiShit;
   if (aiShit) aiShit.style.display = "";
   hidePreview();
+  closeCardMenu();
 };
 
 const suspendRestored = reason => {
@@ -1589,11 +1766,13 @@ const suspendRestored = reason => {
   hideOurList();
   const btn = document.getElementById("myButton");
   if (btn) btn.style.display = "";
-  toast(`${reason} Kliknij „Rozłącz te same oferty”, aby pobrać oferty dla nowych filtrów.`, { type: "warn", timeout: 9000 });
+  if (isAutoRestore()) return; // small searches get restored again on their own
+  toast(`${reason} Kliknij „Rozłącz te same oferty”, żeby pobrać je od nowa.`, { type: "warn", timeout: 9000 });
 };
 
 const applyUrlFilters = () => {
   if (!_restored) return;
+  _restored.viewState ||= { onlyNew: false, onlyCheaper: false, desc: null };
   const cur = new URL(location.href);
   // Allegro can open an offer without a page load — not a filter change, just wait for "Wstecz"
   if (!/^\/(kategoria|listing)/.test(cur.pathname)) {
@@ -1613,14 +1792,19 @@ const applyUrlFilters = () => {
   _restored.suspended = false;
   _restored.filtersActive = res.active;
   _restored.viewURL = cur;
-  _restored.view = sortProducts(res.active ? _restored.products.filter(res.test) : _restored.products, cur.searchParams.get("order"));
+  const { list, stats } = computeView(res.active ? _restored.products.filter(res.test) : _restored.products, cur.searchParams.get("order"));
+  _restored.view = list;
+  _restored.viewStats = stats;
   renderView();
   if (comingBack) restoreScroll();
+};
+const refreshView = () => {
+  if (_restored && !_restored.suspended && !_restored.away) applyUrlFilters();
 };
 
 // Runs on every DOM change (rAF-throttled) and on a timer
 const checkRestoredView = () => {
-  if (!_restored || _restoring) return;
+  if (!_restored) return;
   if (location.href !== _restored.href) {
     _restored.href = location.href;
     applyUrlFilters();
@@ -1630,12 +1814,61 @@ const checkRestoredView = () => {
   }
 };
 
-// Keep restored offers per tab, so filters that do a full page load (and "back") still work
-const RESTORE_SCROLL_KEY = "allegro_rozlacz_scroll";
+// ---------------------------------------------------------------------
+// Building the list (shared by the live preview and the final result)
+// ---------------------------------------------------------------------
+const buildProducts = (raw, mainURL) => {
+  const stats = { found: raw.length, irrelevant: 0, duplicates: 0, wordHidden: 0 };
+  let list = raw;
+  const phrase = mainURL.searchParams.get("string")?.trim();
+  if (isCleanOffers() && phrase) {
+    const words = phrase.toLowerCase().split(/\s+/).filter(Boolean);
+    list = list.filter(item => {
+      const name = String(item.name || "").toLowerCase();
+      return words.every(w => name.includes(w));
+    });
+    stats.irrelevant = raw.length - list.length;
+  }
+  const seen = new Set();
+  const unique = list.filter(item => {
+    const k = offerKey(item);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  stats.duplicates = list.length - unique.length;
+  const blacklist = isBlacklistEnabled() ? getBlacklist() : [];
+  const products = blacklist.length ? unique.filter(item => !isBlacklisted(item.name, blacklist)) : unique;
+  stats.wordHidden = unique.length - products.length;
+  return { products, stats };
+};
 
-// Restored offers live in IndexedDB (no ~5 MB sessionStorage limit, which Allegro itself mostly uses up),
-// keyed per browser tab; sessionStorage is only the fallback
-const IDB_NAME = "allegro_rozlacz", IDB_STORE = "restored";
+// Live preview while restoring; refreshes less often as the list grows, so the page stays smooth
+let _liveAt = 0, _liveCount = -1, _liveTimer = null;
+const liveRefresh = () => {
+  if (!_restored?.live) return;
+  const wait = 1200 + Math.min(6000, _restored.products.length * 2);
+  const since = Date.now() - _liveAt;
+  if (since < wait) {
+    if (!_liveTimer) _liveTimer = setTimeout(() => { _liveTimer = null; liveRefresh(); }, wait - since);
+    return;
+  }
+  if (articleList.length === _liveCount) return;
+  _liveAt = Date.now();
+  _liveCount = articleList.length;
+  _restored.products = buildProducts(articleList, _restored.baseURL).products;
+  applyUrlFilters();
+};
+
+// ---------------------------------------------------------------------
+// Storage: IndexedDB (no ~5 MB limit, which Allegro itself mostly uses up in sessionStorage)
+//   restored — the restored list per browser tab (for "Wstecz")
+//   meta     — remembered offers/prices, searches done before
+//   fetch    — Allegro answers from the last 30 min, so an interrupted run can resume
+// ---------------------------------------------------------------------
+const RESTORE_SCROLL_KEY = "allegro_rozlacz_scroll";
+const IDB_NAME = "allegro_rozlacz", IDB_VERSION = 2;
+const FETCH_TTL = 30 * 60 * 1000;
 const tabKey = () => {
   let k = sessionStorage.getItem("allegro_rozlacz_tab");
   if (!k) {
@@ -1646,37 +1879,109 @@ const tabKey = () => {
 };
 const idbOpen = () =>
   new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+    const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    req.onupgradeneeded = () => {
+      for (const name of ["restored", "meta", "fetch"]) {
+        if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-const idbRun = async (mode, fn) => {
+const idbRun = async (mode, fn, storeName = "restored") => {
   const db = await idbOpen();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, mode);
-    const result = fn(tx.objectStore(IDB_STORE));
+    const tx = db.transaction(storeName, mode);
+    const result = fn(tx.objectStore(storeName));
     tx.oncomplete = () => { db.close(); resolve(result?.result); };
     tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
   });
 };
-const idbCleanup = () =>
+const idbGet = (storeName, key) => idbRun("readonly", s => s.get(key), storeName);
+const idbPut = (storeName, key, value) => idbRun("readwrite", s => s.put(value, key), storeName);
+const idbCleanupStore = (storeName, field, maxAge) =>
   idbRun("readwrite", store => {
     const cur = store.openCursor();
     cur.onsuccess = () => {
       const c = cur.result;
       if (!c) return;
-      if (!c.value || Date.now() - c.value.savedAt > RESTORE_CACHE_MAX_AGE) c.delete();
+      if (!c.value || Date.now() - (c.value[field] || 0) > maxAge) c.delete();
       c.continue();
     };
-  }).catch(() => {});
+  }, storeName).catch(() => {});
+
+// Allegro answers, cached for resuming an interrupted run of the same search
+let _useFetchCache = false;
+const _memFetch = new Map();
+const fetchListingSource = async (link, sourceKey) => {
+  if (_useFetchCache) {
+    const hit = _memFetch.get(link) || (await idbGet("fetch", link).catch(() => null));
+    if (hit && Date.now() - hit.t < FETCH_TTL && hit.d) return hit.d;
+  }
+  const opbox = await getOpboxJSON(link);
+  const data = opbox?.dataSources?.[sourceKey] || null;
+  if (data) {
+    const rec = { t: Date.now(), d: data };
+    _memFetch.set(link, rec);
+    if (_memFetch.size > 400) _memFetch.delete(_memFetch.keys().next().value);
+    idbPut("fetch", link, rec).catch(() => {});
+  }
+  return data;
+};
+
+// Same search = same path and filters; sort order and page don't matter
+const searchSignature = url => {
+  const u = new URL(url);
+  const params = [...u.searchParams].filter(([k]) => !isIgnoredParam(k)).sort(([a, x], [b, y]) => (a + x).localeCompare(b + y));
+  return u.pathname + "?" + params.map(([k, v]) => `${k}=${v}`).join("&");
+};
+
+// "New since last time" and price changes — remembered only in this browser
+const SEEN_MAX = 30000, SEEN_DAYS = 60;
+const annotateHistory = async (products, sig) => {
+  const result = { newCount: 0, cheaperCount: 0 };
+  if (!isTrackPrices()) return result;
+  try {
+    const seen = (await idbGet("meta", "seen")) || {};
+    const runs = (await idbGet("meta", "runs")) || {};
+    const ranBefore = !!runs[sig];
+    const now = Date.now();
+    for (const p of products) {
+      const k = offerKey(p);
+      const price = parseAmount(p.price);
+      const prev = seen[k];
+      p.isNew = ranBefore && !prev;
+      p.priceDelta = prev && price !== null && prev.p !== null && Math.abs(price - prev.p) >= 0.01 ? Math.round((price - prev.p) * 100) / 100 : 0;
+      if (p.isNew) result.newCount++;
+      if (p.priceDelta < 0) result.cheaperCount++;
+      seen[k] = { p: price, f: prev?.f || now, l: now };
+    }
+    // Forget offers not seen for 60 days, keep the store bounded
+    const cutoff = now - SEEN_DAYS * 864e5;
+    let entries = Object.entries(seen).filter(([, v]) => v && v.l >= cutoff);
+    if (entries.length > SEEN_MAX) entries = entries.sort((a, b) => b[1].l - a[1].l).slice(0, SEEN_MAX);
+    runs[sig] = now;
+    for (const [k, t] of Object.entries(runs)) if (t < now - 90 * 864e5) delete runs[k];
+    await idbPut("meta", "seen", Object.fromEntries(entries));
+    await idbPut("meta", "runs", runs);
+  } catch (e) {
+    console.warn("[Rozłącz] Price history unavailable", e);
+  }
+  return result;
+};
+const clearPriceHistory = async () => {
+  try {
+    await idbPut("meta", "seen", {});
+    await idbPut("meta", "runs", {});
+  } catch (e) {}
+};
 
 const saveRestoredCache = async () => {
   if (!_restored) return;
   const data = { base: _restored.baseURL.href, savedAt: _restored.savedAt, products: _restored.products };
   try {
-    await idbRun("readwrite", store => store.put(data, tabKey()));
-    idbCleanup();
+    await idbPut("restored", tabKey(), data);
+    idbCleanupStore("restored", "savedAt", RESTORE_CACHE_MAX_AGE);
     console.log(`[Rozłącz] Saved ${data.products.length} restored offers for "Wstecz"`);
     return;
   } catch (e) {
@@ -1687,12 +1992,12 @@ const saveRestoredCache = async () => {
   } catch (e) {
     try { sessionStorage.removeItem(RESTORE_CACHE_KEY); } catch (e2) {}
     console.warn("[Rozłącz] Restored offers too large to remember", e);
-    toast(`Nie udało się zapamiętać ${data.products.length} ofert — po wejściu w ofertę i cofnięciu trzeba będzie rozłączyć ponownie.`, { type: "warn", timeout: 9000 });
+    toast(`Nie udało się zapamiętać ${data.products.length} ofert — po wejściu w ofertę i cofnięciu trzeba będzie rozłączyć je jeszcze raz.`, { type: "warn", timeout: 9000 });
   }
 };
 const loadRestoredCache = async () => {
   try {
-    const d = await idbRun("readonly", store => store.get(tabKey()));
+    const d = await idbGet("restored", tabKey());
     if (d) return d;
   } catch (e) {
     console.warn("[Rozłącz] IndexedDB read failed", e);
@@ -1756,7 +2061,7 @@ const tryRestoreFromCache = async () => {
   const navType = performance.getEntriesByType?.("navigation")?.[0]?.type;
   if (navType !== "back_forward") {
     const mins = Math.max(1, Math.round((Date.now() - data.savedAt) / 60000));
-    toast(`Pokazuję ${data.products.length} rozłączonych ofert pobranych ${mins} min temu. Kliknij „Rozłącz te same oferty”, aby pobrać świeże.`, { timeout: 6000 });
+    toast(`Pokazuję ${data.products.length} ${offersWord(data.products.length)} rozłączonych ${mins} min temu. Kliknij „Rozłącz te same oferty”, żeby pobrać je od nowa.`, { timeout: 6000 });
   }
 };
 // Page restored from the back/forward cache: make sure our list is (still) shown
@@ -1907,7 +2212,7 @@ const withOfferFrame = async (url, fn) => {
         try { return iframe.contentWindow.location.href; } catch (e) { return ""; }
       },
     };
-    if (!frame.doc()?.body) throw new Error("Brak dostępu do strony oferty (blokada lub captcha?).");
+    if (!frame.doc()?.body) throw new Error("Nie udało się otworzyć strony oferty. Możliwe, że Allegro wymaga rozwiązania captchy.");
     return await fn(frame);
   } finally {
     iframe.remove();
@@ -1971,7 +2276,7 @@ const addToCart = product =>
     withOfferFrame(offerAbsUrl(product), async frame => {
       const first = await waitFor(() => findCartButton(frame.doc()), 12000);
       if (!first) {
-        throw new Error("Nie znaleziono przycisku „Dodaj do koszyka” na stronie oferty (oferta z wariantami, zakończona albo blokada).");
+        throw new Error("Na stronie oferty nie ma przycisku „Dodaj do koszyka”. Możliwe, że trzeba wybrać wariant, oferta się zakończyła albo Allegro blokuje zapytania.");
       }
       await waitHydrated(frame);
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -2108,6 +2413,369 @@ const handleFavClick = async (btn, product) => {
   }
 };
 
+// =====================================================================
+// Hidden offers and sellers
+// =====================================================================
+const HIDDEN_SELLERS_KEY = "allegro_rozlacz_hidden_sellers";
+const HIDDEN_OFFERS_KEY = "allegro_rozlacz_hidden_offers";
+const readStringList = key => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(v) ? v.filter(x => typeof x === "string" && x.trim()) : [];
+  } catch (e) {
+    return [];
+  }
+};
+let _hiddenSellerNames = null, _hiddenSellers = null, _hiddenOffers = null;
+const hiddenSellerNames = () => (_hiddenSellerNames ||= readStringList(HIDDEN_SELLERS_KEY));
+const hiddenSellers = () => (_hiddenSellers ||= new Set(hiddenSellerNames().map(s => s.trim().toLowerCase())));
+const hiddenOffers = () => (_hiddenOffers ||= new Set(readStringList(HIDDEN_OFFERS_KEY)));
+const saveHiddenSellers = names => {
+  const seen = new Set();
+  _hiddenSellerNames = names.map(s => s.trim()).filter(s => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+  _hiddenSellers = null;
+  localStorage.setItem(HIDDEN_SELLERS_KEY, JSON.stringify(_hiddenSellerNames));
+};
+const saveHiddenOffers = () => localStorage.setItem(HIDDEN_OFFERS_KEY, JSON.stringify([...hiddenOffers()].slice(-5000)));
+
+const hideOffer = product => {
+  const k = offerKey(product);
+  hiddenOffers().add(k);
+  saveHiddenOffers();
+  refreshView();
+  toast("Ukryto ofertę.", {
+    type: "ok",
+    timeout: 6000,
+    action: { label: "Cofnij", onClick: () => { hiddenOffers().delete(k); saveHiddenOffers(); refreshView(); } },
+  });
+};
+const hideSeller = login => {
+  if (!login) return;
+  const before = hiddenSellerNames().slice();
+  saveHiddenSellers([...before, login]);
+  const n = (_restored?.products || []).filter(p => sellerKey(p) === login.toLowerCase()).length;
+  refreshView();
+  toast(`Ukryto ${n} ${plural(n, "ofertę", "oferty", "ofert")} sprzedawcy ${login}.`, {
+    type: "ok",
+    timeout: 7000,
+    action: { label: "Cofnij", onClick: () => { saveHiddenSellers(before); refreshView(); } },
+  });
+};
+
+const openHiddenManager = (onClose = () => {}) => {
+  const modal = openModal("rzHiddenModal", `
+    <div class="rz-modal-head"><h3>Ukryte oferty i sprzedawcy</h3><button type="button" class="rz-x" data-close aria-label="Zamknij">×</button></div>
+    <p class="rz-modal-intro">Oferty tych sprzedawców nie pojawiają się na rozłączonej liście. Wpisz jeden login w każdej linii albo usuń login, żeby znów widzieć oferty sprzedawcy.</p>
+    <textarea id="rzHiddenSellers" class="rz-textarea" spellcheck="false" placeholder="np.\nnazwa-sklepu\ninny_sprzedawca"></textarea>
+    <div class="rz-row rz-row-static">
+      <span class="rz-row-text"><span class="rz-row-title">Pojedyncze ukryte oferty</span><span class="rz-row-desc" id="rzHiddenOffersInfo"></span></span>
+      <button type="button" class="rz-secondary" id="rzUnhideOffers">Pokaż je znowu</button>
+    </div>
+    <div class="rz-modal-foot"><span class="rz-muted" id="rzHiddenSellersCount"></span><button type="button" class="rz-primary" data-close>Gotowe</button></div>
+  `, () => { refreshView(); onClose(); });
+  if (!modal) return;
+  const $ = sel => modal.overlay.querySelector(sel);
+  const ta = $("#rzHiddenSellers");
+  ta.value = hiddenSellerNames().join("\n");
+  const sync = () => {
+    const n = ta.value.split("\n").map(l => l.trim()).filter(Boolean).length;
+    $("#rzHiddenSellersCount").textContent = n ? `Ukryci sprzedawcy: ${n}` : "Nie ukryto żadnego sprzedawcy";
+    const o = hiddenOffers().size;
+    $("#rzHiddenOffersInfo").textContent = o ? `Ukryto ${o} ${plural(o, "ofertę", "oferty", "ofert")}.` : "Nie ukryto żadnej oferty.";
+    $("#rzUnhideOffers").disabled = !o;
+  };
+  ta.addEventListener("input", () => { saveHiddenSellers(ta.value.split("\n")); sync(); });
+  $("#rzUnhideOffers").addEventListener("click", () => { hiddenOffers().clear(); saveHiddenOffers(); sync(); });
+  sync();
+};
+
+// =====================================================================
+// Card menu (⋯): hide offer, hide seller, compare, open in a new tab
+// =====================================================================
+const closeCardMenu = () => document.getElementById("rzMenu")?.remove();
+const openCardMenu = (btn, product) => {
+  closeCardMenu();
+  const login = product.isLokalnie ? "" : product.seller?.login || "";
+  const inCompare = _compare.has(offerKey(product));
+  const m = document.createElement("div");
+  m.id = "rzMenu";
+  m.className = "rz-menu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = `
+    <button type="button" role="menuitem" data-rz-menu="hide-offer">Ukryj tę ofertę</button>
+    ${login ? `<button type="button" role="menuitem" data-rz-menu="hide-seller">Ukryj wszystkie oferty sprzedawcy <strong>${escapeHTML(login)}</strong></button>` : ""}
+    <button type="button" role="menuitem" data-rz-menu="compare">${inCompare ? "Usuń z porównania" : "Dodaj do porównania"}</button>
+    <a role="menuitem" href="${escapeHTML(offerAbsUrl(product))}" target="_blank" rel="noopener">Otwórz w nowej karcie</a>`;
+  m._product = product;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  const left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8));
+  const top = r.bottom + 6 + m.offsetHeight > innerHeight ? r.top - 6 - m.offsetHeight : r.bottom + 6;
+  m.style.left = left + "px";
+  m.style.top = Math.max(8, top) + "px";
+  m.querySelector("button")?.focus({ preventScroll: true });
+};
+
+// =====================================================================
+// Compare up to 4 offers side by side
+// =====================================================================
+const COMPARE_MAX = 4;
+const _compare = new Map();
+const toggleCompare = product => {
+  const k = offerKey(product);
+  if (_compare.has(k)) _compare.delete(k);
+  else if (_compare.size >= COMPARE_MAX) {
+    toast(`Porównać można najwyżej ${COMPARE_MAX} oferty naraz.`, { type: "warn", timeout: 4000 });
+    return;
+  } else _compare.set(k, product);
+  syncCompareUI();
+};
+const syncCompareUI = () => {
+  document.querySelectorAll('#rzList [data-rz-action="compare"]').forEach(b => {
+    const p = productOf(b);
+    const on = !!p && _compare.has(offerKey(p));
+    b.classList.toggle("rz-on", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  let bar = document.getElementById("rzCompareBar");
+  if (!_compare.size) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "rzCompareBar";
+    bar.className = "rz-compare-bar";
+    bar.addEventListener("click", e => {
+      const act = e.target.closest("[data-rz-cmp]")?.dataset.rzCmp;
+      if (act === "open") openCompareModal();
+      if (act === "clear") { _compare.clear(); syncCompareUI(); }
+    });
+    document.body.appendChild(bar);
+  }
+  const n = _compare.size;
+  bar.innerHTML = `
+    <span class="rz-compare-text">Do porównania: <strong>${n}</strong> ${offersWord(n)}${n < 2 ? " — dodaj jeszcze jedną" : ""}</span>
+    <button type="button" class="rz-link-btn" data-rz-cmp="clear">Wyczyść</button>
+    <button type="button" class="rz-primary-btn" data-rz-cmp="open"${n < 2 ? " disabled" : ""}>Porównaj</button>`;
+};
+const openCompareModal = () => {
+  const items = [..._compare.values()];
+  if (items.length < 2) return;
+  const prices = items.map(p => parseAmount(p.price));
+  const totals = items.map(p => (p.freeShipping ? parseAmount(p.price) : parseAmount(p.priceShipping)));
+  const best = arr => {
+    const valid = arr.filter(v => v > 0);
+    return valid.length ? Math.min(...valid) : null;
+  };
+  const bestPrice = best(prices), bestTotal = best(totals);
+  const cell = (html, isBest = false) => `<td${isBest ? ' class="rz-best"' : ""}>${html || '<span class="rz-muted">—</span>'}</td>`;
+  const row = (label, cells) => `<tr><th scope="row">${label}</th>${cells.join("")}</tr>`;
+  const kind = p => (p.isLokalnie ? escapeHTML(p.offerType || "Ogłoszenie") : p.isBidding ? (p.isBiddingBuyNow ? "Licytacja lub Kup teraz" : "Licytacja") : "Kup teraz");
+  const paramNames = [...new Set(items.flatMap(p => (p.parameters || []).map(x => x?.name).filter(Boolean)))];
+  const paramValue = (p, name) => {
+    const par = (p.parameters || []).find(x => x?.name === name);
+    return par ? escapeHTML([].concat(par.values ?? []).join(", ")) : "";
+  };
+  const head = items.map(p => `<th scope="col">
+      <a href="${escapeHTML(offerAbsUrl(p))}" target="_blank" rel="noopener" class="rz-cmp-offer">
+        ${p.mainImg || p.images?.[0] ? `<img src="${escapeHTML(imgSize(p.images?.[0] || p.mainImg, "s360"))}" alt="">` : ""}
+        <span>${escapeHTML(p.name)}</span>
+      </a>
+      <button type="button" class="rz-link-btn" data-rz-cmp-remove="${escapeHTML(offerKey(p))}">Usuń z porównania</button>
+    </th>`).join("");
+  const body = [
+    row("Cena", items.map((p, i) => cell(fmtPrice(prices[i]), prices[i] === bestPrice && prices[i] > 0))),
+    row("Z dostawą", items.map((p, i) => cell(p.freeShipping ? "darmowa dostawa" : fmtPrice(totals[i]), totals[i] === bestTotal && totals[i] > 0))),
+    row("Kiedy u Ciebie", items.map(p => cell(escapeHTML(p.whenDelivery || "")))),
+    row("Rodzaj oferty", items.map(p => cell(kind(p)))),
+    row("Sprzedawca", items.map(p => cell(p.isLokalnie ? "Allegro Lokalnie" : escapeHTML(p.seller?.login || "") + (p.seller?.isSuperSeller ? " · Super Sprzedawca" : "")))),
+    row("Poleca sprzedającego", items.map(p => cell(p.seller?.positiveFeedbackPercent != null ? escapeHTML(p.seller.positiveFeedbackPercent) + "%" : ""))),
+    ...paramNames.map(name => row(escapeHTML(name), items.map(p => cell(paramValue(p, name))))),
+  ].join("");
+  const modal = openModal("rzCompareModal", `
+    <div class="rz-modal-head"><h3>Porównanie ofert</h3><button type="button" class="rz-x" data-close aria-label="Zamknij">×</button></div>
+    <p class="rz-modal-intro">Na zielono zaznaczono najkorzystniejszą cenę.</p>
+    <div class="rz-compare-scroll"><table class="rz-compare-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
+  `, () => {}, { wide: true });
+  if (!modal) return;
+  modal.overlay.addEventListener("click", e => {
+    const k = e.target.closest("[data-rz-cmp-remove]")?.dataset.rzCmpRemove;
+    if (!k) return;
+    _compare.delete(k);
+    syncCompareUI();
+    modal.close();
+    if (_compare.size >= 2) openCompareModal();
+  });
+};
+
+// =====================================================================
+// Search in offer descriptions (Allegro dropped this from its own search)
+// =====================================================================
+const DESC_LIMIT = 150;
+const _descCache = new Map(); // offer → normalized text
+const normText = s =>
+  String(s || "").toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+const extractDescription = html => {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, noscript, template, svg").forEach(e => e.remove());
+  const selectors = ['[data-box-name*="escription"]', '[data-box-name*="Opis"]', '[itemprop="description"]', "#description", '[data-role="description"]'];
+  const text = selectors.flatMap(sel => [...doc.querySelectorAll(sel)]).map(e => e.textContent).join(" ").trim();
+  // No recognizable description block — fall back to the whole page body
+  return normText(text.length > 40 ? text : (doc.querySelector("main") || doc.body)?.textContent || "");
+};
+const fetchOfferText = async product => {
+  const k = offerKey(product);
+  if (_descCache.has(k)) return { text: _descCache.get(k), cached: true };
+  const url = offerAbsUrl(product);
+  let html;
+  if (product.isLokalnie) {
+    html = await gmFetch(url);
+  } else {
+    await politeDelay();
+    const res = await fetch(url, { credentials: "include" });
+    if (res.status === 403 || res.status === 429) {
+      noteTrouble();
+      throw Object.assign(new Error("blocked"), { blocked: true });
+    }
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    noteOk();
+    html = await res.text();
+  }
+  const text = extractDescription(html).slice(0, 60000);
+  _descCache.set(k, text);
+  return { text, cached: false };
+};
+
+const openDescSearch = () => {
+  if (!_restored?.view) return;
+  const targets = _restored.view.slice();
+  const n = targets.length;
+  const tooMany = n > DESC_LIMIT;
+  const minutes = Math.max(1, Math.round((n * 1.2) / 60));
+  const run = { cancel: false, running: false };
+  const modal = openModal("rzDescModal", `
+    <div class="rz-modal-head"><h3>Szukaj w opisach ofert</h3><button type="button" class="rz-x" data-close aria-label="Zamknij">×</button></div>
+    <p class="rz-modal-intro">Allegro nie przeszukuje już opisów, więc skrypt otworzy po kolei każdą ofertę z listy i sprawdzi, czy opis zawiera wpisane słowa. Przydaje się np. przy numerach katalogowych części.</p>
+    ${tooMany
+      ? `<p class="rz-hint">Na liście jest teraz ${n} ${offersWord(n)}. Żeby Allegro nie zablokowało pobierania, opisy można przeszukać najwyżej w ${DESC_LIMIT} ofertach. Najpierw zawęź listę, np. filtrami Allegro albo przyciskami nad listą.</p>`
+      : `<p class="rz-muted">Do sprawdzenia: ${n} ${offersWord(n)}, potrwa to około ${minutes} min.</p>`}
+    <input type="search" id="rzDescPhrase" class="rz-input" placeholder="np. 6205-2RS, bawełna, 40 cm" ${tooMany ? "disabled" : ""} autocomplete="off">
+    <div class="rz-desc-progress" hidden>
+      <div class="rz-panel-bar"><div class="rz-panel-fill"></div></div>
+      <div class="rz-muted rz-desc-status"></div>
+    </div>
+    <div class="rz-modal-foot">
+      <button type="button" class="rz-link" data-close>Anuluj</button>
+      <button type="button" class="rz-primary" id="rzDescGo" disabled>Szukaj</button>
+    </div>
+  `, () => { run.cancel = true; });
+  if (!modal) return;
+  const $ = sel => modal.overlay.querySelector(sel);
+  const input = $("#rzDescPhrase");
+  const go = $("#rzDescGo");
+  input.addEventListener("input", () => { go.disabled = tooMany || !input.value.trim(); });
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !go.disabled) go.click(); });
+  if (!tooMany) input.focus();
+
+  go.addEventListener("click", async () => {
+    if (run.running) {
+      run.cancel = true;
+      return;
+    }
+    const phrase = input.value.trim();
+    const words = normText(phrase).split(" ").filter(Boolean);
+    if (!words.length) return;
+    run.running = true;
+    input.disabled = true;
+    go.textContent = "Przerwij";
+    $(".rz-desc-progress").hidden = false;
+    const fill = $(".rz-panel-fill"), status = $(".rz-desc-status");
+    const matches = new Set();
+    let checked = 0, failed = 0, blocked = false;
+    for (const p of targets) {
+      if (run.cancel) break;
+      status.textContent = `Sprawdzono ${checked} z ${targets.length} · pasuje: ${matches.size}`;
+      fill.style.width = Math.round((checked / targets.length) * 100) + "%";
+      try {
+        const { text, cached } = await fetchOfferText(p);
+        if (words.every(w => text.includes(w))) matches.add(offerKey(p));
+        checked++;
+        if (!cached) await sleep(700);
+      } catch (e) {
+        if (e.blocked) {
+          blocked = true;
+          break;
+        }
+        failed++;
+        checked++;
+      }
+    }
+    run.running = false;
+    _restored.viewState.desc = { phrase, matches };
+    modal.close();
+    refreshView();
+    const partial = checked < targets.length;
+    toast(
+      `Opis zawiera „${phrase}” w ${matches.size} z ${checked} ${plural(checked, "sprawdzonej oferty", "sprawdzonych ofert", "sprawdzonych ofert")}.` +
+        (blocked ? " Allegro zaczęło blokować zapytania, więc przerwano wcześniej." : partial ? " Przerwano przed końcem." : "") +
+        (failed ? ` ${failed} ${plural(failed, "oferty", "ofert", "ofert")} nie udało się otworzyć.` : ""),
+      { type: blocked || partial ? "warn" : "ok", timeout: 9000 },
+    );
+  });
+};
+
+// =====================================================================
+// Restore small searches without clicking
+// =====================================================================
+const AUTO_DONE_KEY = "allegro_rozlacz_auto";
+let _autoHref = null, _autoHrefSince = 0, _autoCheckedHref = null;
+const maybeAutoRestore = () => {
+  if (!isAutoRestore() || _restoring) return;
+  if (_restored && !_restored.suspended) return;
+  if (!/^\/(kategoria|listing)/.test(location.pathname)) return;
+  const href = location.href;
+  // Wait until the URL settles and Allegro has drawn the results for it
+  if (_autoHref !== href) {
+    _autoHref = href;
+    _autoHrefSince = Date.now();
+    return;
+  }
+  if (Date.now() - _autoHrefSince < 1200 || _autoCheckedHref === href || !allegroListUl()) return;
+  _autoCheckedHref = href;
+  const sig = searchSignature(href);
+  let done = [];
+  try { done = JSON.parse(sessionStorage.getItem(AUTO_DONE_KEY) || "[]"); } catch (e) {}
+  if (done.includes(sig)) return; // restored on its own once already in this tab
+  const pages = Math.max(1, parseInt(getDOM().pagination?.innerText, 10) || 1);
+  if (pages > autoRestoreMaxPages()) return;
+  done.push(sig);
+  try { sessionStorage.setItem(AUTO_DONE_KEY, JSON.stringify(done.slice(-50))); } catch (e) {}
+  console.log(`[Rozłącz] Auto restore: ${pages} page(s)`);
+  restore();
+};
+
+// =====================================================================
+// Toolbar and card actions
+// =====================================================================
+const handleToolbar = (key, value) => {
+  const vs = _restored?.viewState;
+  if (!vs) return;
+  switch (key) {
+    case "free": setSetting("onlyFreeShipping", !isOnlyFreeShipping()); break;
+    case "new": vs.onlyNew = !vs.onlyNew; break;
+    case "cheaper": vs.onlyCheaper = !vs.onlyCheaper; break;
+    case "group": setSetting("groupBySeller", !isGroupBySeller()); break;
+    case "promo": setSetting("promotedMode", value); break;
+    case "desc":
+      if (vs.desc) vs.desc = null;
+      else return openDescSearch();
+      break;
+    case "hidden": return openHiddenManager();
+  }
+  refreshView();
+};
+
 const zNode = document.createElement("div");
 zNode.className = "mpof_5r mpof_vs_s mp4t_8 m3h2_16 mse2_40";
 zNode.style.cssText = "display:flex;gap:8px;align-items:center;";
@@ -2228,7 +2896,91 @@ html.rz-active .opbox-listing ul:not(.rz-list):has(> li article){display:none!im
 .rz-foot-group{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
 .rz-modal button.rz-secondary{padding:8px 14px;border:1px solid var(--rz-border);border-radius:8px;background:transparent;color:var(--rz-fg);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,color .15s}
 .rz-modal button.rz-secondary:hover:not(:disabled){border-color:var(--rz-accent);color:var(--rz-accent)}
-.rz-modal button:disabled{opacity:.5;cursor:progress}`;
+.rz-modal button:disabled{opacity:.5;cursor:progress}
+.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-bg:#fff;--rz-fg:#222;--rz-muted:#656565;--rz-border:#e2e2e2;--rz-soft:#f3f3f3;--rz-accent:#ff5a00;--rz-accent-soft:rgba(255,90,0,.12);--rz-ok:#1a8a4a;--rz-ok-soft:rgba(26,138,74,.12);--rz-err:#d93025;--rz-err-soft:rgba(217,48,37,.12);--rz-info:#1a66c9;--rz-info-soft:rgba(26,102,201,.12)}
+@media (prefers-color-scheme:dark){.rz-toolbar,.rz-list,.rz-menu,.rz-compare-bar{--rz-bg:#1f1f1f;--rz-fg:#f1f1f1;--rz-muted:#a9a9a9;--rz-border:#353535;--rz-soft:#2b2b2b;--rz-ok:#4cc27c;--rz-ok-soft:rgba(76,194,124,.15);--rz-err:#ff6b5e;--rz-err-soft:rgba(255,107,94,.15);--rz-info:#6aa8ff;--rz-info-soft:rgba(106,168,255,.15)}}
+.rz-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;box-sizing:border-box;margin:0 0 12px;padding:10px 14px;border:1px solid var(--rz-border);border-radius:12px;background:var(--rz-bg);color:var(--rz-fg);font:14px/1.4 "Open Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+.rz-tb-count{display:flex;align-items:center;gap:8px;color:var(--rz-muted)}
+.rz-tb-count strong{color:var(--rz-fg)}
+.rz-tb-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rz-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--rz-border);border-radius:999px;background:var(--rz-bg);color:var(--rz-fg);font-family:inherit;font-size:13px;font-weight:600;line-height:1.2;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.rz-chip:hover{border-color:var(--rz-accent);color:var(--rz-accent)}
+.rz-chip.on{border-color:var(--rz-accent);background:var(--rz-accent-soft);color:var(--rz-accent)}
+.rz-chip-count{padding:0 6px;border-radius:999px;background:var(--rz-soft);color:var(--rz-muted);font-size:11px}
+.rz-chip.on .rz-chip-count{background:var(--rz-accent);color:#fff}
+.rz-tb-select{display:inline-flex;align-items:center;gap:6px;color:var(--rz-muted);font-size:13px;font-weight:600}
+.rz-tb-select select,.rz-modal .rz-select{padding:5px 8px;border:1px solid var(--rz-border);border-radius:8px;background:var(--rz-bg);color:var(--rz-fg);font-family:inherit;font-size:13px}
+.rz-card{position:relative}
+.rz-card-menu-btn{position:absolute;top:8px;right:8px;z-index:3;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--rz-muted);font-size:20px;line-height:1;cursor:pointer;opacity:.55;transition:opacity .15s,background .15s}
+.rz-card:hover .rz-card-menu-btn,.rz-card-menu-btn:focus-visible{opacity:1}
+.rz-card-menu-btn:hover{background:var(--rz-soft);color:var(--rz-fg)}
+.rz-tags{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.rz-tag{display:inline-block;padding:2px 8px;border-radius:6px;font:700 11px/1.5 "Open Sans",system-ui,sans-serif}
+.rz-tag-new{background:var(--rz-accent-soft);color:var(--rz-accent)}
+.rz-tag-down{background:var(--rz-ok-soft);color:var(--rz-ok)}
+.rz-tag-up{background:var(--rz-err-soft);color:var(--rz-err)}
+.rz-tag-promo{background:var(--rz-soft);color:var(--rz-muted)}
+.rz-tag-desc{background:var(--rz-info-soft);color:var(--rz-info)}
+.rz-delivery{margin:4px 0 2px;color:var(--rz-muted);font-size:13px}
+.rz-delivery strong{color:var(--rz-fg);font-size:14px}
+.rz-delivery.rz-free{color:var(--rz-ok);font-weight:700}
+.rz-compare{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 2px;border:none;background:none;color:var(--rz-muted);font:600 13px "Open Sans",system-ui,sans-serif;cursor:pointer}
+.rz-compare:hover{color:var(--rz-accent)}
+.rz-box{position:relative;display:inline-block;box-sizing:border-box;width:16px;height:16px;border:2px solid currentColor;border-radius:4px}
+.rz-compare.rz-on{color:var(--rz-accent)}
+.rz-compare.rz-on .rz-box{border-color:var(--rz-accent);background:var(--rz-accent)}
+.rz-compare.rz-on .rz-box::after{content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.rz-empty{padding:32px;color:var(--rz-muted);text-align:center;list-style:none}
+.rz-seller-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 8px;padding:10px 14px;border-left:4px solid var(--rz-accent);border-radius:8px;background:var(--rz-soft);font-family:"Open Sans",system-ui,sans-serif;list-style:none}
+.rz-seller-head:first-child{margin-top:0}
+.rz-seller-info{display:flex;flex-direction:column;min-width:0}
+.rz-seller-name{color:var(--rz-fg);font-size:15px;font-weight:700}
+.rz-seller-meta{color:var(--rz-muted);font-size:13px}
+.rz-link-btn{flex-shrink:0;padding:0;border:none;background:none;color:var(--rz-accent);font:600 13px "Open Sans",system-ui,sans-serif;cursor:pointer}
+.rz-link-btn:hover{text-decoration:underline}
+.rz-menu{position:fixed;z-index:100001;display:flex;flex-direction:column;min-width:220px;max-width:320px;padding:6px;border:1px solid var(--rz-border);border-radius:10px;background:var(--rz-bg);box-shadow:0 10px 30px rgba(0,0,0,.2);font:14px/1.35 "Open Sans",system-ui,sans-serif}
+.rz-menu button,.rz-menu a{display:block;padding:9px 12px;border:none;border-radius:6px;background:none;color:var(--rz-fg);font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.rz-menu button:hover,.rz-menu a:hover,.rz-menu button:focus-visible{background:var(--rz-soft);outline:none}
+.rz-compare-bar{position:fixed;left:50%;bottom:16px;z-index:99997;display:flex;align-items:center;gap:16px;padding:10px 12px 10px 18px;border:1px solid var(--rz-border);border-radius:999px;background:var(--rz-bg);color:var(--rz-fg);box-shadow:0 10px 30px rgba(0,0,0,.2);font:14px/1.4 "Open Sans",system-ui,sans-serif;transform:translateX(-50%)}
+.rz-primary-btn{padding:8px 18px;border:none;border-radius:999px;background:var(--rz-accent);color:#fff;font:700 13px "Open Sans",system-ui,sans-serif;cursor:pointer}
+.rz-primary-btn:disabled{opacity:.45;cursor:not-allowed}
+body:has(#rzCompareBar) #rzToasts{bottom:76px}
+.rz-modal.rz-wide{width:min(1040px,100%)}
+.rz-compare-scroll{overflow-x:auto}
+.rz-compare-table{width:100%;border-collapse:collapse;font-size:13px}
+.rz-compare-table th,.rz-compare-table td{padding:9px 10px;border-bottom:1px solid var(--rz-border);text-align:left;vertical-align:top}
+.rz-compare-table thead th{min-width:170px;font-weight:400}
+.rz-compare-table tbody th{width:150px;color:var(--rz-muted);font-weight:600}
+.rz-cmp-offer{display:flex;flex-direction:column;gap:6px;color:var(--rz-fg);font-weight:600;text-decoration:none}
+.rz-cmp-offer:hover span{color:var(--rz-accent)}
+.rz-cmp-offer img{width:100%;max-width:150px;height:110px;border-radius:8px;background:#fff;object-fit:contain}
+.rz-compare-table .rz-link-btn{margin-top:6px}
+.rz-compare-table td.rz-best{color:var(--rz-ok);font-weight:700}
+.rz-input{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid var(--rz-border);border-radius:10px;background:var(--rz-soft);color:var(--rz-fg);font-family:inherit;font-size:15px}
+.rz-input:focus{border-color:var(--rz-accent);outline:none}
+.rz-desc-progress{margin-top:14px}
+.rz-desc-status{margin-top:6px}
+.rz-row-static{cursor:default}
+.rz-row-static .rz-secondary{flex-shrink:0}
+.rz-toast-btn{margin-left:4px;padding:0;border:none;background:none;color:#ff5a00;font:700 14px "Open Sans",system-ui,sans-serif;text-decoration:underline;cursor:pointer}
+.rz-panel-close{flex-shrink:0;width:32px;height:32px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--rz-muted);font-size:22px;line-height:1;cursor:pointer}
+.rz-panel-close:hover{background:var(--rz-soft);color:var(--rz-fg)}
+.rz-panel[data-status=working] .rz-panel-close{display:none}
+@media (hover:none){.rz-gallery .rz-nav{opacity:.85}.rz-card-menu-btn{opacity:1}}
+@media (max-width:767px){
+.rz-toolbar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;padding:10px}
+.rz-tb-chips{flex-wrap:nowrap;min-width:0;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.rz-chip,.rz-tb-select{flex-shrink:0}
+.rz-chip{padding:8px 12px}
+.rz-card-menu-btn{width:40px;height:40px}
+.rz-compare{padding:8px 2px}
+.rz-seller-head{flex-direction:column;align-items:flex-start}
+.rz-compare-bar{left:8px;right:8px;bottom:8px;justify-content:space-between;border-radius:14px;transform:none}
+.rz-modal-overlay{align-items:flex-end;padding:0}
+.rz-modal{width:100%;max-height:92vh;padding:18px 16px;border-radius:16px 16px 0 0}
+#rzToasts{left:8px;right:8px;bottom:8px}
+.rz-toast{max-width:none}
+}`;
   (document.head || document.documentElement).appendChild(style);
 })();
 
@@ -2344,10 +3096,27 @@ const genListing = (listingData, idx) => {
         : '<div class="rz-dots rz-counter">1/' + images.length + "</div>")
     : "";
   const isFav = !isLokalnie && favSet().has(favKey(listingData));
+  const inCompare = _compare.has(offerKey(listingData));
+  // Small labels under the title
+  const tags = [];
+  if (listingData.isNew) tags.push('<span class="rz-tag rz-tag-new">Nowa</span>');
+  if (listingData.priceDelta < 0) tags.push(`<span class="rz-tag rz-tag-down">Taniej o ${fmtPrice(-listingData.priceDelta)}</span>`);
+  else if (listingData.priceDelta > 0) tags.push(`<span class="rz-tag rz-tag-up">Drożej o ${fmtPrice(listingData.priceDelta)}</span>`);
+  if (listingData.isPromoted) tags.push('<span class="rz-tag rz-tag-promo" title="Sprzedawca zapłacił za wyróżnienie tej oferty">Promowana</span>');
+  if (_restored?.viewState?.desc?.matches.has(offerKey(listingData))) tags.push('<span class="rz-tag rz-tag-desc">Pasuje w opisie</span>');
+  const tagsHTML = tags.length ? `<div class="rz-tags">${tags.join("")}</div>` : "";
+  // Price with delivery stands out: it's what the buyer really pays
+  const priceN = parseAmount(price), shipN = parseAmount(priceShipping);
+  const deliveryHTML = listingData.freeShipping
+    ? '<p class="rz-delivery rz-free">Darmowa dostawa</p>'
+    : shipN && shipN - (priceN || 0) >= 0.01
+      ? `<p class="rz-delivery"><strong>${fmtPrice(shipN)}</strong> z dostawą</p>`
+      : "";
   const timeLeftHTML = biddingTimeLeft != null
     ? '<p class="mg9e_0 mvrt_0 mj7a_0 mh36_0 mpof_uk mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0 _1e32a_LO84T">' + daysLabel(biddingTimeLeft) + '</p>'
     : '';
-  return `<li data-rz-item="${idx}" class="mb54_5r mg9e_0 mvrt_0 mj7a_0 mh36_0 mp4t_0 m3h2_0 mryx_0 munh_0 mh85_56 mr3m_0 mli2_0 m7er_k4"><article class="mx7m_1 mnyp_co mlkp_ag mjyo_6x mse2_k4 _1e32a_kdIMd">
+  return `<li data-rz-item="${idx}" class="mb54_5r mg9e_0 mvrt_0 mj7a_0 mh36_0 mp4t_0 m3h2_0 mryx_0 munh_0 mh85_56 mr3m_0 mli2_0 m7er_k4"><article class="rz-card mx7m_1 mnyp_co mlkp_ag mjyo_6x mse2_k4 _1e32a_kdIMd">
+  <button type="button" class="rz-card-menu-btn" data-rz-action="menu" aria-label="Więcej opcji: ukryj ofertę, porównaj" title="Więcej opcji">⋯</button>
   <div
     class="mpof_ki mp7g_oh mh36_16 mh36_24_l mvrt_16 mvrt_24_l mg9e_8 mj7a_8 m7er_k4 mjyo_6x mgmw_3z m0ux_vh mp5q_jr m31c_kb _1e32a_R3NBG"
   >
@@ -2395,6 +3164,7 @@ const genListing = (listingData, idx) => {
               >${eName}</a
             >
           </h2>
+          ${tagsHTML}
           ${
             isLokalnie
               ? `<div class="mpof_ki mwdn_1 m389_6m m389_a6_m">
@@ -2453,13 +3223,7 @@ const genListing = (listingData, idx) => {
                 '&nbsp;zł</span><span class="m9qz_yp">kup teraz</span></p>'
               : ""
           }
-          ${
-            priceShipping
-              ? `<p class="mqu1_g3 mgn2_12 mp4t_0 m3h2_0 mryx_0 munh_0">
-            ${escapeHTML(priceShipping)}&nbsp;zł z dostawą
-          </p>`
-              : ""
-          }
+          ${deliveryHTML}
           ${
             whenDelivery
               ? `<span class="mgn2_12 mpof_z0 mp4t_0 m3h2_0 mryx_0 munh_0">
@@ -2511,6 +3275,7 @@ const genListing = (listingData, idx) => {
               <svg class="rz-heart-on" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff5a00" d="M12 21s-7.4-4.5-9.9-9.2C.5 8.5 2.5 4 6.5 4c2.2 0 3.7 1.2 4.5 2.6C11.8 5.2 13.3 4 15.5 4c4 0 6 4.5 4.4 7.8C19.4 16.5 12 21 12 21z"/></svg>
             </button>`}
           </div>
+          <button type="button" class="rz-compare${inCompare ? " rz-on" : ""}" data-rz-action="compare" aria-pressed="${inCompare}"><span class="rz-box" aria-hidden="true"></span>Porównaj</button>
         </div>
       </div>
     </div>
@@ -2523,11 +3288,40 @@ const genListing = (listingData, idx) => {
 // =====================================================================
 // Capture phase + stopPropagation keeps Allegro's own delegated handlers away from our buttons
 document.addEventListener("click", e => {
+  const menu = document.getElementById("rzMenu");
+  // Card menu items
+  const mi = e.target.closest?.("[data-rz-menu]");
+  if (mi && menu?.contains(mi)) {
+    e.preventDefault();
+    e.stopPropagation();
+    const product = menu._product;
+    closeCardMenu();
+    if (mi.dataset.rzMenu === "hide-offer") hideOffer(product);
+    else if (mi.dataset.rzMenu === "hide-seller") hideSeller(product.seller?.login);
+    else if (mi.dataset.rzMenu === "compare") toggleCompare(product);
+    return;
+  }
+  // Any other click closes an open card menu (a link inside it still works)
+  if (menu && !menu.contains(e.target) && !e.target.closest?.('[data-rz-action="menu"]')) closeCardMenu();
+
+  // Toolbar above the list
+  const tbBtn = e.target.closest?.("button[data-rz-tb]");
+  if (tbBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    handleToolbar(tbBtn.dataset.rzTb);
+    return;
+  }
+
   if (e.target.closest?.("li[data-rz-item] a[href]")) saveScroll();
   const t = e.target.closest?.("[data-rz-action]");
   if (!t) return;
   e.preventDefault();
   e.stopPropagation();
+  if (t.dataset.rzAction === "hide-seller-head") {
+    hideSeller(t.closest("[data-rz-seller]")?.dataset.rzSeller);
+    return;
+  }
   const product = productOf(t);
   if (!product) return;
   switch (t.dataset.rzAction) {
@@ -2535,19 +3329,37 @@ document.addEventListener("click", e => {
     case "img-next": stepGallery(t.closest(".rz-gallery"), 1); break;
     case "cart": handleCartClick(t, product); break;
     case "fav": handleFavClick(t, product); break;
+    case "compare": toggleCompare(product); break;
+    case "menu":
+      if (document.getElementById("rzMenu")?._product === product) closeCardMenu();
+      else openCardMenu(t, product);
+      break;
   }
 }, true);
+document.addEventListener("change", e => {
+  const sel = e.target.closest?.("select[data-rz-tb]");
+  if (sel) handleToolbar(sel.dataset.rzTb, sel.value);
+}, true);
 
-// Hover preview: appears after a short delay, follows the gallery's current photo
+// Hover preview: only with a real mouse; on touch screens it would get in the way
+const canHover = window.matchMedia("(hover: hover) and (pointer: fine)");
 document.addEventListener("mouseover", e => {
+  if (!canHover.matches) return;
   const g = e.target.closest?.(".rz-gallery") || null;
   if (g === (_hover?.gallery || null)) return;
   hidePreview();
   if (g) _hover = { gallery: g, shown: false, timer: setTimeout(() => showPreview(g), 250) };
 }, true);
 document.documentElement.addEventListener("mouseleave", hidePreview);
-window.addEventListener("scroll", () => positionPreview(), { passive: true });
+window.addEventListener("scroll", () => {
+  positionPreview();
+  closeCardMenu();
+}, { passive: true });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && document.getElementById("rzMenu")) {
+    closeCardMenu();
+    return;
+  }
   if (!_hover?.shown || e.altKey || e.ctrlKey || e.metaKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -2556,5 +3368,22 @@ document.addEventListener("keydown", e => {
   }
 }, true);
 
+// Phones: swipe left/right on a photo to browse the gallery
+let _touch = null;
+document.addEventListener("touchstart", e => {
+  const g = e.target.closest?.(".rz-gallery");
+  _touch = g && e.touches.length === 1 ? { g, x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener("touchend", e => {
+  if (!_touch) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - _touch.x, dy = t.clientY - _touch.y;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) stepGallery(_touch.g, dx < 0 ? 1 : -1);
+  _touch = null;
+}, { passive: true });
+
 // URL changes from filters don't always touch the DOM right away
-setInterval(checkRestoredView, 400);
+setInterval(() => {
+  checkRestoredView();
+  maybeAutoRestore();
+}, 400);
